@@ -209,7 +209,7 @@ Grab the native package for your OS from [**GitHub Releases**](https://github.co
 git clone https://github.com/ZackO2o/XyzCode.git
 cd XyzCode
 
-# Run all 94 workspace unit & live E2E tests (zero warnings)
+# Run all 96 workspace unit & live E2E tests (zero warnings)
 RUSTFLAGS="-D warnings" cargo test --workspace
 
 # Build optimized LTO native binaries (~9.5 MB GUI + ~5.8 MB CLI)
@@ -228,6 +228,19 @@ See [BUILDING.md](./BUILDING.md) for per-OS native packaging (`package-windows.p
 | `Ctrl/Cmd + J` | Switch Left Pane: Chat ↔ Native Block Terminal |
 | `J / K / D / Y / R` | Focus Cockpit Keyboard Approval: Navigate · Expand Diff · Approve · Rework |
 | `Esc` | Layered dismiss (Modal → Popover → Safely stop live generation) |
+
+---
+
+## 🤝 Collaborators & Contributors
+
+XyzCode is built in the open — PRs, issues, and ideas are always welcome!
+
+| Contributor | Role | Highlights |
+| :--- | :--- | :--- |
+| [**@ZackO2o**](https://github.com/ZackO2o) | Creator & Maintainer | Pure-Rust architecture, Steward L2 Cockpit, SQLite Brain & Pet Soul |
+| [**@5JXZY**](https://github.com/5JXZY) | Collaborator | Native Google Antigravity CLI (`agy`) driver & dynamic CLI probe |
+
+Want to build together? Open an [Issue](https://github.com/ZackO2o/XyzCode/issues) or submit a [Pull Request](https://github.com/ZackO2o/XyzCode/pulls) — every clean PR is reviewed quickly!
 
 ---
 

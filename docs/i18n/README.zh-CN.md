@@ -205,7 +205,7 @@ flowchart LR
 git clone https://github.com/ZackO2o/XyzCode.git
 cd XyzCode
 
-# 运行全部 94 项测试（零警告）
+# 运行全部 96 项测试（零警告）
 RUSTFLAGS="-D warnings" cargo test --workspace
 
 # 编译 LTO 极致轻量化正式版（桌面端 ~9.5 MB + CLI ~5.8 MB）
@@ -224,6 +224,19 @@ cargo build --release --bin xyzcode-studio --bin xyzcode
 | `Ctrl / Cmd + J` | 切换对话流 ↔ 原生块状终端 |
 | `J / K / D / Y / R` | 专注拍板台键盘极速流：切卡 · 展开 Diff · 放行 · 返工 |
 | `Esc` | 分层关闭弹窗 / 浮层 / 安全停止当前生成 |
+
+---
+
+## 🤝 公开合作者与贡献者
+
+XyzCode 坚持开源共建，欢迎一起写代码、提 Issue 与 PR！
+
+| 成员 | 角色 | 核心贡献 |
+| :--- | :--- | :--- |
+| [**@ZackO2o**](https://github.com/ZackO2o) | 发起人与主维护者 | 纯 Rust 架构、专注管家拍板台、SQLite 记忆大脑与宠物管家 |
+| [**@5JXZY**](https://github.com/5JXZY) | 合作者 (Collaborator) | 原生接入 Google Antigravity CLI (`agy`) 驱动与动态扫描计数 |
+
+想一起参与共建？欢迎直接提交 [Issue](https://github.com/ZackO2o/XyzCode/issues) 或 [Pull Request](https://github.com/ZackO2o/XyzCode/pulls)！
 
 ---
 
