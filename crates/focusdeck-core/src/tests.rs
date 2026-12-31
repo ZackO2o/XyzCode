@@ -6828,3 +6828,14 @@ fn test_pet_sqlite_memory_soul_relay_anti_amnesia_and_3tier_autopilot() {
     let _ = fs::remove_dir_all(&ws);
     let _ = fs::remove_dir_all(&state);
 }
+
+#[test]
+fn discover_cli_drivers_includes_agy() {
+    let drivers = crate::agent::discover_cli_drivers();
+    let agy = drivers
+        .iter()
+        .find(|d| d.id == "agy")
+        .expect("discover_cli_drivers should include agy");
+    assert_eq!(agy.command, "agy");
+    assert!(agy.name.contains("Antigravity"));
+}

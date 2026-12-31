@@ -52,6 +52,7 @@ pub fn discover_cli_drivers() -> Vec<CliDriverInfo> {
         ("claude", "Claude Code CLI", "claude", "Anthropic 官方终端编码 Agent"),
         ("codex", "OpenAI Codex CLI", "codex", "OpenAI 官方终端编码 Agent"),
         ("gemini", "Google Gemini CLI", "gemini", "Google Gemini 终端编码 Agent"),
+        ("agy", "Google Antigravity CLI", "agy", "Google Antigravity 终端编码 Agent"),
         ("opencode", "OpenCode CLI", "opencode", "开源多模型终端编码 Agent"),
     ];
     let finder = if cfg!(target_os = "windows") { "where.exe" } else { "which" };
@@ -185,6 +186,7 @@ pub fn run_external_cli(driver_id: &str, cwd: &Path, prompt: &str) -> Result<Str
         "claude" => vec!["-p", prompt],
         "codex" => vec!["exec", prompt],
         "gemini" => vec!["-p", prompt],
+        "agy" => vec!["-p", prompt],
         "opencode" => vec!["run", prompt],
         "dsh" => vec!["run", "--prompt", prompt],
         _ => vec![prompt],

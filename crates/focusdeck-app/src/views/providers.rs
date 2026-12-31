@@ -341,7 +341,7 @@ impl FocusDeckApp {    pub(super) fn render_providers_view(&mut self, ui: &mut e
             ui.add_space(10.0);
             surface_card(ui, p, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("2. 本机外部 CLI 驱动（统一调度本机终端 Agent：dsh / claude / codex / gemini / opencode）").color(p.fg).strong().size(13.6));
+                    ui.label(RichText::new("2. 本机外部 CLI 驱动（统一调度本机终端 Agent：dsh / claude / codex / gemini / agy / opencode）").color(p.fg).strong().size(13.6));
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                         let probing = self.cli_probing.load(Ordering::SeqCst);
                         let lbl = if probing { "探测中..." } else { "重新探测" };
@@ -355,11 +355,12 @@ impl FocusDeckApp {    pub(super) fn render_providers_view(&mut self, ui: &mut e
                                 move |orch| {
                                     let found = discover_cli_drivers();
                                     let ready_n = found.iter().filter(|d| d.installed).count();
+                                    let total_n = found.len();
                                     if let Ok(mut d) = orch.cli_drivers.lock() {
                                         *d = found;
                                     }
                                     flag.store(false, Ordering::SeqCst);
-                                    Some(format!("本机 CLI 驱动扫描完成：{} / 5 已就绪", ready_n))
+                                    Some(format!("本机 CLI 驱动扫描完成：{} / {} 已就绪", ready_n, total_n))
                                 },
                             );
                         }
