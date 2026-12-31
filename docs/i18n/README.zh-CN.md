@@ -227,14 +227,32 @@ cargo build --release --bin xyzcode-studio --bin xyzcode
 
 ---
 
-## 🤝 公开合作者与贡献者
+## 🤝 公开合作者与贡献者 (Contributors)
 
 XyzCode 坚持开源共建，欢迎一起写代码、提 Issue 与 PR！
 
-| 成员 | 角色 | 核心贡献 |
-| :--- | :--- | :--- |
-| [**@ZackO2o**](https://github.com/ZackO2o) | 发起人与主维护者 | 纯 Rust 架构、专注管家拍板台、SQLite 记忆大脑与宠物管家 |
-| [**@5JXZY**](https://github.com/5JXZY) | 合作者 (Collaborator) | 原生接入 Google Antigravity CLI (`agy`) 驱动与动态扫描计数 |
+<table>
+  <tr>
+    <td align="center">
+      <a href="https://github.com/ZackO2o">
+        <img src="https://github.com/ZackO2o.png?size=72" width="72" height="72" alt="ZackO2o" /><br />
+        <sub><b>ZackO2o</b></sub>
+      </a><br />
+      <sub>发起人与主维护者</sub>
+    </td>
+    <td align="center">
+      <a href="https://github.com/5JXZY">
+        <img src="https://github.com/5JXZY.png?size=72" width="72" height="72" alt="5JXZY" /><br />
+        <sub><b>5JXZY</b></sub>
+      </a><br />
+      <sub>合作者 · 原生 <code>agy</code> CLI 驱动</sub>
+    </td>
+  </tr>
+</table>
+
+<a href="https://github.com/ZackO2o/XyzCode/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=ZackO2o/XyzCode" alt="XyzCode Contributors" />
+</a>
 
 想一起参与共建？欢迎直接提交 [Issue](https://github.com/ZackO2o/XyzCode/issues) 或 [Pull Request](https://github.com/ZackO2o/XyzCode/pulls)！
 
