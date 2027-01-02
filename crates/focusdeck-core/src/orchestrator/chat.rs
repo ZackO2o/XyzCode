@@ -253,7 +253,30 @@ impl FocusOrchestrator {
         if q.is_empty() {
             return Ok("请输入想临时旁问的问题。".into());
         }
-        let Some(provider) = self.store.get_default_provider() else {
+        let aux = self.fast_aux_engine();
+        let (provider, model) = if aux.enabled && !aux.base_url.trim().is_empty() && !aux.model.trim().is_empty() {
+            let aux_prov = crate::types::ProviderConfig {
+                id: "fast_aux_engine".into(),
+                name: "极速副引擎".into(),
+                kind: crate::types::ProviderKind::Custom,
+                base_url: aux.base_url.trim().to_string(),
+                api_key: aux.api_key.trim().to_string(),
+                default_model: aux.model.trim().to_string(),
+                fast_model: aux.model.trim().to_string(),
+                is_default: false,
+                enabled: true,
+                created_at: String::new(),
+                updated_at: String::new(),
+            };
+            (aux_prov, aux.model.trim().to_string())
+        } else if let Some(provider) = self.store.get_default_provider() {
+            let model = if !provider.fast_model.is_empty() {
+                provider.fast_model.clone()
+            } else {
+                provider.default_model.clone()
+            };
+            (provider, model)
+        } else {
             return Ok(self.ask_side_question_offline_snapshot(q));
         };
         let cwd = self.workspace_dir();
@@ -270,11 +293,6 @@ impl FocusOrchestrator {
             "user".into(),
             format!("[/side 旁白速问 · 仅作答不写入主会话历史]\n{}", q),
         ));
-        let model = if !provider.fast_model.is_empty() {
-            provider.fast_model.clone()
-        } else {
-            provider.default_model.clone()
-        };
         let req = ByokRequest {
             provider,
             model,

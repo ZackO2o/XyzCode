@@ -65,6 +65,8 @@ impl eframe::App for FocusDeckApp {
                 self.flat_files = probe.flat_files;
                 self.rules_report = probe.rules_report;
                 self.startup_ready_sources = probe.ready_sources;
+                self.discovered_repos = probe.discovered_repos;
+                self.local_skills_cache = probe.local_skills;
             }
         }
         if let Ok(mut slot) = self.bg_pr_draft_ready.lock() {

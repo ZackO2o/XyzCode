@@ -852,26 +852,82 @@ impl FocusDeckApp {
                         );
                     });
                     ui.add_space(10.0);
+                    let push_hooks = if self.orch.permission_level() != focusdeck_core::types::PermissionLevel::FullAccess {
+                        self.orch.audit_git_push_hooks()
+                    } else {
+                        Vec::new()
+                    };
+                    if self.pr_hook_warn_open && !push_hooks.is_empty() {
+                        Frame::NONE
+                            .fill(p.warning_surface)
+                            .corner_radius(CornerRadius::same(10))
+                            .stroke(Stroke::new(1.0_f32, p.warning.gamma_multiply(0.55)))
+                            .inner_margin(Margin::symmetric(10, 8))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new("⚠ 防供应链投毒确认：检测到本地 Git Hook（推送时会自动执行）")
+                                        .color(p.warning_fg)
+                                        .strong()
+                                        .size(11.6),
+                                );
+                                for hk in &push_hooks {
+                                    ui.label(
+                                        RichText::new(format!("• {} ({}) — {}", hk.hook_name, hk.path, hk.preview))
+                                            .monospace()
+                                            .color(p.fg_muted)
+                                            .size(10.4),
+                                    );
+                                }
+                                ui.add_space(5.0);
+                                ui.horizontal(|ui| {
+                                    if btn_primary(ui, p, "我已核实钩子安全，继续创建 PR").clicked() {
+                                        let pr_title = draft.title.clone();
+                                        let pr_body = draft.body_markdown.clone();
+                                        self.pr_hook_warn_open = false;
+                                        close = true;
+                                        self.spawn_bg_io(
+                                            ctx,
+                                            Some("正在后台调用 gh pr create 提交 PR...".into()),
+                                            false,
+                                            move |orch| {
+                                                Some(match create_github_pr(&orch.workspace_dir(), &pr_title, &pr_body) {
+                                                    Ok(url) => format!("PR 创建成功：{}", url),
+                                                    Err(e) => e,
+                                                })
+                                            },
+                                        );
+                                    }
+                                    if btn_ghost(ui, p, "取消").clicked() {
+                                        self.pr_hook_warn_open = false;
+                                    }
+                                });
+                            });
+                        ui.add_space(8.0);
+                    }
                     ui.horizontal(|ui| {
                         if btn_primary(ui, p, "复制 PR Markdown").clicked() {
                             ctx.copy_text(format!("# {}\n\n{}", draft.title, draft.body_markdown));
                             self.set_toast("已复制完整 PR 标题与正文到剪贴板");
                         }
                         if btn_secondary(ui, p, "调用 gh pr create").clicked() {
-                            let pr_title = draft.title.clone();
-                            let pr_body = draft.body_markdown.clone();
-                            close = true;
-                            self.spawn_bg_io(
-                                ctx,
-                                Some("正在后台调用 gh pr create 提交 PR...".into()),
-                                false,
-                                move |orch| {
-                                    Some(match create_github_pr(&orch.workspace_dir(), &pr_title, &pr_body) {
-                                        Ok(url) => format!("PR 创建成功：{}", url),
-                                        Err(e) => e,
-                                    })
-                                },
-                            );
+                            if !push_hooks.is_empty() {
+                                self.pr_hook_warn_open = true;
+                            } else {
+                                let pr_title = draft.title.clone();
+                                let pr_body = draft.body_markdown.clone();
+                                close = true;
+                                self.spawn_bg_io(
+                                    ctx,
+                                    Some("正在后台调用 gh pr create 提交 PR...".into()),
+                                    false,
+                                    move |orch| {
+                                        Some(match create_github_pr(&orch.workspace_dir(), &pr_title, &pr_body) {
+                                            Ok(url) => format!("PR 创建成功：{}", url),
+                                            Err(e) => e,
+                                        })
+                                    },
+                                );
+                            }
                         }
                         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                             if btn_ghost(ui, p, "关闭").clicked() {

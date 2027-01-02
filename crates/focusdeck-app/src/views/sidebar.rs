@@ -514,9 +514,14 @@ impl FocusDeckApp {
                                         }
                                     }
                                     if btn_ghost(ui, p, tr(lang, "nav.branch"))
-                                        .on_hover_text("新建隔离 Git Worktree 分支（独立并行分支 + 初始化脚本）")
+                                        .on_hover_text("新建隔离 Git Worktree 分支（自动加载 xyzcode.json / t3.json Setup 脚本）")
                                         .clicked()
                                     {
+                                        if self.wt_setup_cmd.trim().is_empty() {
+                                            if let Some(cmd) = focusdeck_core::project_config::manifest_worktree_setup_command(&self.orch.workspace_dir()) {
+                                                self.wt_setup_cmd = cmd;
+                                            }
+                                        }
                                         self.show_worktree_modal = true;
                                     }
                                 });

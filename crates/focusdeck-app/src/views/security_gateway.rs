@@ -314,8 +314,14 @@ impl FocusDeckApp {
                         if gw_addr.is_some() { Tone::Success } else { Tone::Neutral },
                         gw_addr.is_some(),
                         |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("仅监听 127.0.0.1，支持 /v1/* 与 /mcp").color(p.fg_muted).size(11.2));
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                            if gw_addr.is_none() {
+                                ui.checkbox(&mut self.gw_bind_lan, "允许局域网手机访问 (0.0.0.0)")
+                                    .on_hover_text("默认仅本机 127.0.0.1；勾选后手机可通过同 Wi-Fi / Tailscale 打开 /mobile 拍板台");
+                            } else {
+                                ui.label(RichText::new("网关监听中 · /v1/* · /mcp · /mobile").color(p.fg_muted).size(11.2));
+                            }
                             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                                 if let Some(ref addr) = gw_addr {
                                     if btn_secondary(ui, p, "停止").clicked() {
@@ -327,11 +333,16 @@ impl FocusDeckApp {
                                     let orch = Arc::clone(&self.orch);
                                     let toast = Arc::clone(&self.toast);
                                     let ctx_c = ctx.clone();
+                                    let bind_addr = if self.gw_bind_lan {
+                                        Some(format!("0.0.0.0:{}", DEFAULT_GATEWAY_PORT))
+                                    } else {
+                                        None
+                                    };
                                     self.rt.spawn(async move {
-                                        match orch.start_gateway(None).await {
+                                        match orch.start_gateway(bind_addr.as_deref()).await {
                                             Ok(a) => {
                                                 if let Ok(mut t) = toast.lock() {
-                                                    *t = Some(format!("本地网关已监听 http://{} (Origin CSRF 拦截已启用)", a));
+                                                    *t = Some(format!("网关已监听 http://{} (Origin CSRF 拦截已启用)", a));
                                                 }
                                             }
                                             Err(e) => {
@@ -476,6 +487,7 @@ impl FocusDeckApp {
                         } else {
                             for rule in rep.discovered.iter().take(6) {
                                 ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
                                     pill_badge(
                                         ui,
                                         p,
@@ -527,15 +539,18 @@ impl FocusDeckApp {
                         ui.add_space(8.0);
                         hairline_divider(ui, p);
                         ui.add_space(6.0);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new("Worktree 端口防撞车 & .worktreeinclude").color(p.fg).strong().size(11.8));
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            ui.label(RichText::new("Worktree 端口防撞车").color(p.fg).strong().size(11.6));
                             pill_badge(ui, p, &format!("PORT {} · VITE {}", port_alloc.port, port_alloc.vite_port), Tone::Brand);
-                            if btn_secondary(ui, p, "生成 .worktreeinclude").clicked() {
-                                match self.orch.ensure_worktreeinclude() {
-                                    Ok(m) => self.set_toast(m),
-                                    Err(e) => self.set_toast(e),
+                            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                                if btn_secondary(ui, p, "生成 .worktreeinclude").clicked() {
+                                    match self.orch.ensure_worktreeinclude() {
+                                        Ok(m) => self.set_toast(m),
+                                        Err(e) => self.set_toast(e),
+                                    }
                                 }
-                            }
+                            });
                         });
                     });
 
@@ -692,12 +707,15 @@ impl FocusDeckApp {
                             .and_then(|s| s.rsplit(':').next())
                             .map(String::from)
                             .unwrap_or_else(|| DEFAULT_GATEWAY_PORT.to_string());
+                        let lan_host = focusdeck_core::local_gateway::detect_lan_ipv4()
+                            .unwrap_or_else(|| "127.0.0.1".into());
                         let mobile_url = if let Some(ref tk) = ticket {
-                            format!("http://127.0.0.1:{}/mobile?code={}", pair_port, tk.code)
+                            format!("http://{}:{}/mobile?code={}", lan_host, pair_port, tk.code)
                         } else {
-                            format!("http://127.0.0.1:{}/mobile", pair_port)
+                            format!("http://{}:{}/mobile", lan_host, pair_port)
                         };
                         ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
                             ui.label(
                                 RichText::new(format!("📱 手机拍板 PWA：{}", mobile_url))
                                     .monospace()
@@ -706,9 +724,16 @@ impl FocusDeckApp {
                             );
                             if btn_secondary(ui, p, "复制手机链接").clicked() {
                                 ctx.copy_text(mobile_url.clone());
-                                self.set_toast("已复制手机远程拍板 PWA 链接（局域网/Tailscale 将 127.0.0.1 换成本机 IP 即可）");
+                                self.set_toast(format!("已复制手机远程拍板 PWA 链接：{}", mobile_url));
                             }
                         });
+                        if gw_addr.as_deref().map(|a| a.starts_with("127.0.0.1")).unwrap_or(true) {
+                            ui.label(
+                                RichText::new("提示：在左侧「三、本地网关」勾选「允许局域网手机访问 (0.0.0.0)」并启动后，同 Wi-Fi 手机即可直接打开。")
+                                    .color(p.fg_subtle)
+                                    .size(10.2),
+                            );
+                        }
                         ui.add_space(6.0);
                         hairline_divider(ui, p);
                         ui.add_space(6.0);

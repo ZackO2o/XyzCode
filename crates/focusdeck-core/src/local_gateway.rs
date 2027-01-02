@@ -67,6 +67,18 @@ fn constant_time_str_eq(a: &str, b: &str) -> bool {
 
 pub const DEFAULT_GATEWAY_PORT: u16 = 17830;
 
+/// Best-effort local LAN IPv4 discovery for mobile QR/PWA pairing (0 network packets sent, <0.1ms).
+pub fn detect_lan_ipv4() -> Option<String> {
+    let sock = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    sock.connect("8.8.8.8:80").ok()?;
+    let ip = sock.local_addr().ok()?.ip();
+    if ip.is_ipv4() && !ip.is_loopback() {
+        Some(ip.to_string())
+    } else {
+        None
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ApiTokenRecord {
     pub id: String,

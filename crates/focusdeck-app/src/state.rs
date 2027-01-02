@@ -73,6 +73,8 @@ pub(crate) struct StartupProbeResult {
     pub(crate) flat_files: Vec<String>,
     pub(crate) rules_report: RulesEvalReport,
     pub(crate) ready_sources: Vec<(String, String)>,
+    pub(crate) discovered_repos: Vec<focusdeck_core::project_config::DiscoveredRepo>,
+    pub(crate) local_skills: Vec<focusdeck_core::t3_powerpack::DiscoveredLocalSkill>,
 }
 
 /// Lock-free revision-keyed frame cache: eliminates redundant per-frame SQLite queries during idle / mouse / typing!
@@ -167,6 +169,8 @@ pub(crate) struct FocusDeckApp {
     pub(crate) last_sched_poll: Option<std::time::Instant>,
     pub(crate) discovered_repos: Vec<focusdeck_core::project_config::DiscoveredRepo>,
     pub(crate) local_skills_cache: Vec<focusdeck_core::t3_powerpack::DiscoveredLocalSkill>,
+    pub(crate) gw_bind_lan: bool,
+    pub(crate) pr_hook_warn_open: bool,
     pub(crate) palette: Palette,
     pub(crate) tab: MainTab,
     pub(crate) left_pane_mode: LeftPaneMode,
@@ -886,6 +890,8 @@ impl FocusDeckApp {
                         flat_files: orch_bg.list_workspace_files_flat(240),
                         rules_report: orch_bg.evaluate_workspace_rules(&[]),
                         ready_sources: orch_bg.detect_ready_startup_sources(),
+                        discovered_repos: orch_bg.discover_multi_repos(),
+                        local_skills: orch_bg.discover_all_local_skills(),
                     };
                     if let Ok(mut s) = slot_bg.lock() {
                         *s = Some(probe);
@@ -1071,8 +1077,11 @@ impl FocusDeckApp {
         } else {
             init_aux.model.clone()
         };
-        let init_repos = orch.discover_multi_repos();
-        let init_local_skills = orch.discover_all_local_skills();
+        let (init_repos, init_local_skills) = if is_snapshot_mode {
+            (orch.discover_multi_repos(), orch.discover_all_local_skills())
+        } else {
+            (Vec::new(), Vec::new())
+        };
 
         Self {
             rt,
@@ -1104,6 +1113,8 @@ impl FocusDeckApp {
             last_sched_poll: None,
             discovered_repos: init_repos,
             local_skills_cache: init_local_skills,
+            gw_bind_lan: false,
+            pr_hook_warn_open: false,
             palette,
             tab: initial_tab,
             left_pane_mode,
@@ -1519,6 +1530,8 @@ impl FocusDeckApp {
         self.worktrees = list_git_worktrees(&cwd);
         self.flat_files = self.orch.list_workspace_files_flat(240);
         self.rules_report = self.orch.evaluate_workspace_rules(&[]);
+        self.discovered_repos = self.orch.discover_multi_repos();
+        self.local_skills_cache = self.orch.discover_all_local_skills();
         self.cockpit_cache_at = None;
     }
 
@@ -1538,6 +1551,8 @@ impl FocusDeckApp {
                 flat_files: orch.list_workspace_files_flat(240),
                 rules_report: orch.evaluate_workspace_rules(&[]),
                 ready_sources: orch.detect_ready_startup_sources(),
+                discovered_repos: orch.discover_multi_repos(),
+                local_skills: orch.discover_all_local_skills(),
             };
             if let Ok(mut s) = slot.lock() {
                 *s = Some(probe);
