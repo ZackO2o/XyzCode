@@ -73,6 +73,18 @@ impl eframe::App for FocusDeckApp {
             }
         }
         self.poll_github_radar_background(ctx);
+        // Quiet 30s scheduled pet task Catch-Up poll (0% idle CPU!)
+        let sched_due_poll = self
+            .last_sched_poll
+            .map(|t| t.elapsed() >= std::time::Duration::from_secs(30))
+            .unwrap_or(true);
+        if sched_due_poll {
+            self.last_sched_poll = Some(std::time::Instant::now());
+            let ran = self.orch.poll_due_scheduled_pet_tasks();
+            if let Some(first_msg) = ran.into_iter().next() {
+                self.set_toast(first_msg);
+            }
+        }
         let p = self.palette;
         let is_busy = self.orch.coordinator_busy.load(Ordering::SeqCst);
         self.sync_frame_cache(is_busy);
@@ -121,6 +133,19 @@ impl eframe::App for FocusDeckApp {
             if ctx.input(|i| i.key_pressed(egui::Key::Num7)) { self.tab = MainTab::Workers; }
             if ctx.input(|i| i.key_pressed(egui::Key::Num8)) { self.tab = MainTab::Workflows; }
             if ctx.input(|i| i.key_pressed(egui::Key::Num9)) { self.tab = MainTab::Gateway; }
+        }
+        // Ctrl+Shift+S: SnapShots 1-keystroke foreground window screenshot + app/title context into draft!
+        if ctx.input(|i| i.modifiers.command && i.modifiers.shift && i.key_pressed(egui::Key::S)) {
+            match focusdeck_core::t3_powerpack::capture_active_window_snapshot(&self.orch.workspace_dir()) {
+                Ok(cap) => {
+                    self.pending_images.push(cap.image);
+                    self.chat_input
+                        .insert_str(0, &format!("[SnapShot · {} — {}]\n", cap.app_name, cap.window_title));
+                    self.tab = MainTab::Chat;
+                    self.set_toast(format!("已通过 Ctrl+Shift+S 截窗：{} ({})", cap.app_name, cap.window_title));
+                }
+                Err(e) => self.set_toast(format!("截窗失败: {}", e)),
+            }
         }
         // Ctrl+Shift+V: 1-keystroke paste clipboard image straight into Vision context
         if ctx.input(|i| i.modifiers.command && i.modifiers.shift && i.key_pressed(egui::Key::V)) {

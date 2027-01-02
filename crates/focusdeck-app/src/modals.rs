@@ -403,6 +403,11 @@ impl FocusDeckApp {
                     ("soft_compact", "执行 0.6E 热缓软压（FTS5 原文永存）", "/compact", "ry ys compact"),
                     ("l5_evolve", "运行 L5 护栏自进化分析", "/evolve", "l5 jh evolve"),
                     ("digest", "生成零 Token 工作日报", "/digest", "rb digest"),
+                    ("wrapped_report", "生成 /wrapped 专注与省 Token 复盘战报", "/wrapped", "zb wrapped report"),
+                    ("open_scratch", "新建无项目临时草稿区 (Scratch Mode)", "/scratch", "cg scratch draft"),
+                    ("run_snapshot", "SnapShots 截取当前前台窗口与上下文", "Ctrl+Shift+S", "jc snapshot screen"),
+                    ("audit_hooks", "体检仓库本地 Git Push Hook（防供应链投毒）", "/hooks", "gz hook audit"),
+                    ("open_mobile_pwa", "打开手机远程拍板 PWA 与配对码", "/mobile", "sj mobile remote pwa"),
                     ("export_settings", "导出无密便携配置 (settings.json)", "JSON", "pz settings dotfiles"),
                     ("toggle_mode", "切换模式：常驻管家 K≥3 ↔ 单线直聊 K=1", "/mode", "gj zl ms mode steward"),
                     ("open_appearance", "切换语言与 5 套精选配色（简/繁/EN/日/韩）", "LANG", "yy lang theme ps color appearance"),
@@ -590,6 +595,22 @@ impl FocusDeckApp {
                             self.show_first_run_setup = true;
                         }
                         "open_providers" => self.tab = MainTab::Providers,
+                        "wrapped_report" => {
+                            self.digest_modal = Some(self.orch.build_wrapped_report());
+                        }
+                        "open_scratch" => {
+                            let _ = self.try_run_slash_command("/scratch", ctx);
+                        }
+                        "run_snapshot" => {
+                            let _ = self.try_run_slash_command("/snapshot", ctx);
+                        }
+                        "audit_hooks" => {
+                            let _ = self.try_run_slash_command("/hooks", ctx);
+                        }
+                        "open_mobile_pwa" => {
+                            self.tab = MainTab::Gateway;
+                            self.set_toast("在「六、远端加密配对审批桥」复制手机远程拍板 PWA 链接");
+                        }
                         "open_workers" => self.tab = MainTab::Workers,
                         "open_workflows" => self.tab = MainTab::Workflows,
                         "open_intent" => self.show_intent_launchpad = true,

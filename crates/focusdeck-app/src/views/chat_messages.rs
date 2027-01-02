@@ -460,6 +460,25 @@ impl FocusDeckApp {
                             Err(e) => self.set_toast(format!("存入银行失败: {}", e)),
                         }
                     }
+                    if btn_ghost(ui, p, "❝ 引用")
+                        .on_hover_text("引用本条回复的核心片段到输入框，精准追问或纠偏 (Cite)")
+                        .clicked()
+                    {
+                        let snippet: String = m
+                            .content
+                            .lines()
+                            .map(str::trim)
+                            .filter(|l| !l.is_empty() && !l.starts_with("```"))
+                            .take(2)
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                            .chars()
+                            .take(120)
+                            .collect();
+                        self.chat_input
+                            .insert_str(0, &format!("> {}\n针对上述内容：", snippet));
+                        self.set_toast("已引用该条回复到输入框，可直接追问或纠偏");
+                    }
                     if !is_busy && btn_ghost(ui, p, "↻ 重答")
                         .on_hover_text("精确基于本轮对应的用户指令重新生成回答")
                         .clicked()

@@ -740,6 +740,58 @@ async fn write_json_response(stream: &mut TcpStream, status: u16, reason: &str, 
     let _ = stream.shutdown().await;
 }
 
+async fn write_html_response(stream: &mut TcpStream, html: &str) {
+    let resp = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'self' 'unsafe-inline'\r\nConnection: close\r\n\r\n{}",
+        html.len(),
+        html
+    );
+    let _ = stream.write_all(resp.as_bytes()).await;
+    let _ = stream.shutdown().await;
+}
+
+/// Zero-dependency <9KB Pure-Rust Embedded Mobile Remote Approval PWA (works over LAN / Tailscale).
+const MOBILE_APPROVAL_PWA_HTML: &str = r##"<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><title>XyzCode 手机拍板台</title><style>
+:root{--bg:#0b0f15;--card:#141b25;--bd:#263244;--fg:#f1f5f9;--mu:#94a3b8;--ac:#14b8a6;--ok:#10b981;--warn:#f59e0b}
+@media(prefers-color-scheme:light){:root{--bg:#f4f7fa;--card:#fff;--bd:#e2e8f0;--fg:#0f172a;--mu:#475569;--ac:#0d9488}}
+*{box-sizing:border-box}body{margin:0;padding:14px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg)}
+.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.brand{font-weight:700;font-size:18px;letter-spacing:-.2px}
+.pill{font-size:11px;padding:3px 9px;border-radius:99px;background:rgba(20,184,166,.16);color:var(--ac);font-weight:600}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
+.title{font-weight:650;font-size:15px;margin:0 0 6px}.sub{font-size:12px;color:var(--mu);line-height:1.5;white-space:pre-wrap}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+button{border:1px solid var(--bd);background:var(--card);color:var(--fg);padding:9px 13px;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer}
+button.pri{background:var(--ac);color:#041514;border-color:var(--ac)}button.warn{border-color:var(--warn);color:var(--warn)}
+input{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--fg);font-size:14px;margin-top:6px}
+.seg{display:flex;gap:6px;margin-top:8px}.seg button{flex:1;padding:7px 4px;font-size:12px}.seg button.on{background:var(--ac);color:#041514;border-color:var(--ac)}
+.muted{font-size:12px;color:var(--mu);text-align:center;margin-top:12px}
+</style></head><body>
+<div class="top"><div class="brand">🐾 XyzCode 远程拍板台</div><span id="st" class="pill">未配对</span></div>
+<div id="pairBox" class="card"><div class="title">输入桌面端 6 位配对码</div><div class="sub">在桌面端「安全与网关 → 手机远程拍板」点击生成配对码，全程 HMAC-SHA256 防重放签名。</div>
+<input id="code" inputmode="numeric" maxlength="6" placeholder="6 位配对码"><input id="dname" value="我的手机" placeholder="设备名称">
+<div class="row"><button class="pri" onclick="claim()">立即配对连接</button></div><div id="perr" class="sub" style="color:#f43f5e;margin-top:6px"></div></div>
+<div id="app" style="display:none">
+<div class="card"><div class="title" id="petTitle">🐾 宠物 SQLite 管家</div><div class="sub" id="relay"></div>
+<div class="seg"><button id="m_advisor" onclick="setMode('advisor')">Lv.1 参谋</button><button id="m_green_auto" onclick="setMode('green_auto')">Lv.2 绿灯代批</button><button id="m_full_autopilot" onclick="setMode('full_autopilot')">Lv.3 全权托管</button></div></div>
+<div id="l2List"></div>
+<div class="row"><button onclick="refresh()">↻ 刷新状态</button><button onclick="petTap()">🐾 摸摸宠物</button><button onclick="unpair()" style="margin-left:auto">退出配对</button></div>
+</div><div id="toast" class="muted"></div>
+<script>
+const K='xyz_rem_v1';const enc=new TextEncoder();
+function hex(b){return Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,'0')).join('');}
+async function signReq(sec,ts,m,p,body){const k=await crypto.subtle.importKey('raw',enc.encode(sec),{name:'HMAC',hash:'SHA-256'},false,['sign']);const sig=await crypto.subtle.sign('HMAC',k,enc.encode(ts+'\n'+m+'\n'+p+'\n'+body));return hex(sig);}
+async function rfetch(m,p,obj){const s=JSON.parse(localStorage.getItem(K)||'null');if(!s)throw '未配对';const body=obj?JSON.stringify(obj):'';const ts=Math.floor(Date.now()/1000);const sig=await signReq(s.secret,ts,m,p,body);const r=await fetch(p,{method:m,headers:{'Authorization':'Bearer '+s.token,'X-XyzCode-Timestamp':String(ts),'X-XyzCode-Signature':sig,'Content-Type':'application/json'},body:obj?body:undefined});return r.json();}
+function msg(t){document.getElementById('toast').textContent=t;}
+async function claim(){const code=document.getElementById('code').value.trim();const dname=document.getElementById('dname').value.trim()||'手机';const r=await fetch('/remote/pair/claim',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,device_name:dname})});const j=await r.json();if(!j.ok){document.getElementById('perr').textContent=j.error||'配对失败';return;}localStorage.setItem(K,JSON.stringify({token:j.remote_token,secret:j.signing_secret_hex,name:j.device_name}));boot();}
+async function decide(id,ok){const note=ok?'手机端拍板放行':(prompt('打回原因（宠物会自动学习为你的红线）：')||'手机端要求返工');const j=await rfetch('POST','/remote/outbox/'+id+'/decide',{approve:ok,note});msg(j.message||'已处理');refresh();}
+async function setMode(mode){const j=await rfetch('POST','/remote/pet/mode',{mode});msg(j.message||'已切换');refresh();}
+async function petTap(){const j=await rfetch('POST','/remote/pet/interact',{});msg(j.reply||'🐾');}
+function unpair(){localStorage.removeItem(K);location.reload();}
+async function refresh(){try{const j=await rfetch('GET','/remote/snapshot');if(!j.ok){msg('连接失效，请重新配对');return;}document.getElementById('st').textContent=(j.busy?'运行中 · ':'就绪 · ')+(j.pending_l2||[]).length+' 待拍板';document.getElementById('petTitle').textContent='🐾 '+(j.pet?j.pet.name:'宠物')+' · '+(j.pet?j.pet.stage:'')+' ('+(j.pet?j.pet.xp:0)+' XP)';document.getElementById('relay').textContent=j.pet_relay||'工作区：'+(j.workspace||'');['advisor','green_auto','full_autopilot'].forEach(m=>{document.getElementById('m_'+m).className=(j.pet_delegation===m?'on':'');});const box=document.getElementById('l2List');const items=j.pending_l2||[];if(!items.length){box.innerHTML='<div class="card"><div class="title">✓ 当前零待拍板</div><div class="sub">常驻管家后台推进中，有 L2 交付会第一时间汇入这里。</div></div>';}else{box.innerHTML=items.map(it=>'<div class="card"><div class="title">'+it.title.replace(/</g,'&lt;')+'</div><div class="sub">'+it.summary.replace(/</g,'&lt;')+'</div><div class="row"><button class="pri" onclick="decide(\''+it.id+'\',true)">✓ 拍板放行</button><button class="warn" onclick="decide(\''+it.id+'\',false)">↺ 打回返工</button></div></div>').join('');}}catch(e){msg('刷新失败: '+e);}}
+function boot(){const s=localStorage.getItem(K);const q=new URLSearchParams(location.search).get('code');if(q&&!s){document.getElementById('code').value=q;}if(s){document.getElementById('pairBox').style.display='none';document.getElementById('app').style.display='block';refresh();}}
+boot();setInterval(()=>{if(localStorage.getItem(K))refresh();},6000);
+</script></body></html>"##;
+
 /// Strictly validates loopback `Host` headers against DNS-rebinding attacks
 /// (rejects tricks like `localhost.evil.com` or `127.0.0.1.evil.com`).
 pub fn is_local_host_header(host: &str) -> bool {
@@ -799,19 +851,26 @@ async fn handle_connection(mut stream: TcpStream, orch: Arc<FocusOrchestrator>) 
         Ok(ReadHttpResult::ClosedOrInvalid) | Err(_) => return Ok(()),
     };
 
-    // Strict CSRF Hardening: browser requests carrying `Origin` header are always rejected!
-    if req.headers.contains_key("origin") {
-        write_json_response(
-            &mut stream,
-            403,
-            "Forbidden",
-            &json!({ "error": "origin_forbidden", "message": "XyzCode 本地网关拒绝携带 Origin 头的跨站请求" }),
-        )
-        .await;
-        return Ok(());
+    let is_remote_route = req.path.starts_with("/remote/") || req.path == "/mobile" || req.path.starts_with("/mobile?");
+    // Strict CSRF Hardening: reject cross-site `Origin` everywhere; allow same-origin ONLY on `/remote/*` for the built-in `/mobile` PWA!
+    if let Some(origin) = req.headers.get("origin") {
+        let host_hdr = req.headers.get("host").map(|s| s.trim()).unwrap_or("");
+        let same_origin = is_remote_route
+            && !host_hdr.is_empty()
+            && (origin.eq_ignore_ascii_case(&format!("http://{}", host_hdr))
+                || origin.eq_ignore_ascii_case(&format!("https://{}", host_hdr)));
+        if !same_origin {
+            write_json_response(
+                &mut stream,
+                403,
+                "Forbidden",
+                &json!({ "error": "origin_forbidden", "message": "XyzCode 本地网关拒绝携带 Origin 头的跨站请求" }),
+            )
+            .await;
+            return Ok(());
+        }
     }
 
-    let is_remote_route = req.path.starts_with("/remote/");
     if !is_remote_route {
         let host_ok = req
             .headers
@@ -841,6 +900,12 @@ async fn handle_connection(mut stream: TcpStream, orch: Arc<FocusOrchestrator>) 
             &json!({ "ok": true, "app": "XyzCode", "protocol": "v1+mcp+remote" }),
         )
         .await;
+        return Ok(());
+    }
+
+    // 1b. Pure-Rust Embedded Mobile Remote Approval PWA (`GET /mobile`)
+    if req.method == "GET" && (req.path == "/mobile" || req.path.starts_with("/mobile?")) {
+        write_html_response(&mut stream, MOBILE_APPROVAL_PWA_HTML).await;
         return Ok(());
     }
 
@@ -969,6 +1034,8 @@ async fn handle_connection(mut stream: TcpStream, orch: Arc<FocusOrchestrator>) 
                         "turn": m.turn, "role": m.role, "content": m.content.chars().take(280).collect::<String>()
                     })).collect::<Vec<_>>(),
                     "pet": { "name": comp.display_name(), "stage": comp.stage().label(), "xp": comp.xp },
+                    "pet_delegation": orch.pet_delegation_mode().id(),
+                    "pet_relay": orch.pet_session_relay_brief().relay_summary_line,
                     "roi": { "first_pass_pct": roi.first_pass_rate_pct, "avg_tau": roi.avg_tau_per_accepted }
                 }),
             )
@@ -1025,6 +1092,33 @@ async fn handle_connection(mut stream: TcpStream, orch: Arc<FocusOrchestrator>) 
                 200,
                 "OK",
                 &json!({ "ok": true, "reply": line }),
+            )
+            .await;
+            return Ok(());
+        }
+
+        if req.method == "POST" && req.path == "/remote/pet/mode" {
+            let parsed: Value = serde_json::from_str(&req.body).unwrap_or(Value::Null);
+            let mode_str = parsed.get("mode").and_then(|v| v.as_str()).unwrap_or("advisor");
+            let mode = crate::pet_brain::PetDelegationMode::from_id(mode_str);
+            let _ = orch.set_pet_delegation_mode(mode);
+            let mut swept = 0usize;
+            if mode != crate::pet_brain::PetDelegationMode::Advisor {
+                let orch_c = Arc::clone(&orch);
+                swept = tokio::task::spawn_blocking(move || orch_c.pet_sweep_unread_l2().len())
+                    .await
+                    .unwrap_or(0);
+            }
+            write_json_response(
+                &mut stream,
+                200,
+                "OK",
+                &json!({
+                    "ok": true,
+                    "mode": mode.id(),
+                    "swept": swept,
+                    "message": format!("🐾 已切换为「{}」{}", mode.short_label(), if swept > 0 { format!("（自动代批 {} 项）", swept) } else { String::new() })
+                }),
             )
             .await;
             return Ok(());

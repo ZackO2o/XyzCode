@@ -8,7 +8,7 @@ use crate::widgets::{
 };
 use eframe::egui::{self, Align, CornerRadius, Frame, Margin, RichText, Stroke, Vec2};
 use focusdeck_core::agent::{
-    discover_cli_drivers, fetch_provider_models, test_provider_connectivity,
+    fetch_provider_models, test_provider_connectivity,
 };
 use focusdeck_core::types::{provider_presets, ReasoningEffort};
 use std::sync::{atomic::Ordering, Arc};
@@ -353,7 +353,8 @@ impl FocusDeckApp {    pub(super) fn render_providers_view(&mut self, ui: &mut e
                                 Some("正在后台扫描本机外部 CLI 驱动...".into()),
                                 false,
                                 move |orch| {
-                                    let found = discover_cli_drivers();
+                                    let customs = orch.custom_cli_agents();
+                                    let found = focusdeck_core::agent::discover_cli_drivers_with_custom(&customs);
                                     let ready_n = found.iter().filter(|d| d.installed).count();
                                     let total_n = found.len();
                                     if let Ok(mut d) = orch.cli_drivers.lock() {
@@ -394,6 +395,142 @@ impl FocusDeckApp {    pub(super) fn render_providers_view(&mut self, ui: &mut e
                     });
                     ui.add_space(6.0);
                 }
+
+                // Custom / Generic ACP CLI Agent Registration Slot (Zero shell expansion!)
+                ui.add_space(4.0);
+                hairline_divider(ui, p);
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new("自定义 / 通用 ACP 本地 CLI 驱动槽（任意新终端 Agent 即插即用，零 Shell 注入）")
+                        .color(p.fg)
+                        .strong()
+                        .size(12.2),
+                );
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                    studio_text_input(ui, p, &mut self.custom_cli_name, "名称 (如 Kiro / Pi)", false, 140.0);
+                    studio_text_input(ui, p, &mut self.custom_cli_cmd, "命令 (如 kiro-cli)", false, 140.0);
+                    studio_text_input(ui, p, &mut self.custom_cli_args, "参数 (用 {prompt} 占位)", false, 190.0);
+                    ui.checkbox(&mut self.custom_cli_is_acp, "ACP");
+                    if btn_secondary(ui, p, "+ 注册驱动").clicked() && !self.custom_cli_cmd.trim().is_empty() {
+                        let cmd_s = self.custom_cli_cmd.trim().to_string();
+                        let name_s = if self.custom_cli_name.trim().is_empty() {
+                            cmd_s.clone()
+                        } else {
+                            self.custom_cli_name.trim().to_string()
+                        };
+                        let id_s: String = cmd_s
+                            .chars()
+                            .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                            .collect::<String>()
+                            .to_ascii_lowercase();
+                        let args_vec: Vec<String> = self
+                            .custom_cli_args
+                            .split_whitespace()
+                            .map(String::from)
+                            .collect();
+                        let spec = focusdeck_core::t3_powerpack::CustomCliAgentSpec {
+                            id: if id_s.is_empty() { "custom-cli".into() } else { id_s },
+                            name: name_s.clone(),
+                            command: cmd_s,
+                            args: args_vec,
+                            is_acp: self.custom_cli_is_acp,
+                            tagline: "用户自定义 / ACP 本地 Agent".into(),
+                        };
+                        if self.orch.save_custom_cli_agent(spec).is_ok() {
+                            let found = focusdeck_core::agent::discover_cli_drivers_with_custom(&self.orch.custom_cli_agents());
+                            if let Ok(mut d) = self.orch.cli_drivers.lock() {
+                                *d = found;
+                            }
+                            self.custom_cli_name.clear();
+                            self.custom_cli_cmd.clear();
+                            self.set_toast(format!("已注册本地 CLI 驱动「{}」", name_s));
+                        }
+                    }
+                });
+                let customs = self.orch.custom_cli_agents();
+                if !customs.is_empty() {
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        for c in &customs {
+                            pill_badge(ui, p, &format!("{} ({})", c.name, c.command), Tone::Brand);
+                            if btn_ghost(ui, p, "×").clicked() {
+                                let _ = self.orch.remove_custom_cli_agent(&c.id);
+                            }
+                        }
+                    });
+                }
+            });
+
+            ui.add_space(10.0);
+            // Dedicated Fast Auxiliary Engine + 7-Ecosystem Local Skill Auto-Discovery
+            ui.columns(2, |cols| {
+                surface_card(&mut cols[0], p, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("极速文本副引擎（省 80% 杂项 Token）").color(p.fg).strong().size(13.0));
+                        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                            ui.checkbox(&mut self.aux_engine_enabled, "启用");
+                        });
+                    });
+                    ui.label(
+                        RichText::new("起标题 / 写 Commit / 生成 PR 摘要 / 记忆提纯走本地 Ollama 或 Flash，主力旗舰专心写代码。")
+                            .color(p.fg_muted)
+                            .size(11.0),
+                    );
+                    ui.add_space(6.0);
+                    studio_text_input(ui, p, &mut self.aux_engine_url, "http://localhost:11434/v1", false, f32::INFINITY);
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        studio_text_input(ui, p, &mut self.aux_engine_model, "模型名 (如 qwen2.5:7b)", false, (ui.available_width() - 126.0).max(100.0));
+                        if btn_primary(ui, p, "保存副引擎").clicked() {
+                            let cfg = focusdeck_core::t3_powerpack::FastAuxEngineConfig {
+                                enabled: self.aux_engine_enabled,
+                                base_url: self.aux_engine_url.trim().to_string(),
+                                model: self.aux_engine_model.trim().to_string(),
+                                api_key: self.aux_engine_key.trim().to_string(),
+                            };
+                            if self.orch.save_fast_aux_engine(&cfg).is_ok() {
+                                self.set_toast(format!("已保存极速副引擎：{} ({})", cfg.model, if cfg.enabled { "已启用" } else { "已暂停" }));
+                            }
+                        }
+                    });
+                });
+
+                surface_card(&mut cols[1], p, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!("跨生态本机技能发现 ({})", self.local_skills_cache.len()))
+                                .color(p.fg)
+                                .strong()
+                                .size(13.0),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                            if btn_ghost(ui, p, "↻ 扫描").clicked() {
+                                self.local_skills_cache = self.orch.discover_all_local_skills();
+                                self.set_toast(format!("已扫描 7 大生态目录：共发现 {} 项 SKILL.md", self.local_skills_cache.len()));
+                            }
+                        });
+                    });
+                    ui.label(
+                        RichText::new("零迁移自动发现 .agents / .claude / .gemini / .cursor / .opencode / .xyzcode 技能。")
+                            .color(p.fg_muted)
+                            .size(11.0),
+                    );
+                    ui.add_space(5.0);
+                    if self.local_skills_cache.is_empty() {
+                        ui.label(RichText::new("当前工作区及用户目录暂未发现 SKILL.md").color(p.fg_subtle).size(10.8));
+                    } else {
+                        for sk in self.local_skills_cache.iter().take(4) {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                pill_badge(ui, p, &sk.ecosystem, Tone::Neutral);
+                                ui.label(RichText::new(&sk.name).color(p.fg).strong().size(11.2));
+                            });
+                            ui.add_space(3.0);
+                        }
+                    }
+                });
             });
 
             ui.add_space(10.0);

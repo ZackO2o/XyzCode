@@ -692,15 +692,116 @@ impl FocusDeckApp {
                             .and_then(|s| s.rsplit(':').next())
                             .map(String::from)
                             .unwrap_or_else(|| DEFAULT_GATEWAY_PORT.to_string());
-                        ui.label(
-                            RichText::new(format!(
-                                "配对接口：POST 127.0.0.1:{}/remote/pair/claim",
-                                pair_port
-                            ))
-                            .monospace()
-                            .color(p.fg_subtle)
-                            .size(10.4),
-                        );
+                        let mobile_url = if let Some(ref tk) = ticket {
+                            format!("http://127.0.0.1:{}/mobile?code={}", pair_port, tk.code)
+                        } else {
+                            format!("http://127.0.0.1:{}/mobile", pair_port)
+                        };
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                RichText::new(format!("📱 手机拍板 PWA：{}", mobile_url))
+                                    .monospace()
+                                    .color(p.accent_fg)
+                                    .size(10.6),
+                            );
+                            if btn_secondary(ui, p, "复制手机链接").clicked() {
+                                ctx.copy_text(mobile_url.clone());
+                                self.set_toast("已复制手机远程拍板 PWA 链接（局域网/Tailscale 将 127.0.0.1 换成本机 IP 即可）");
+                            }
+                        });
+                        ui.add_space(6.0);
+                        hairline_divider(ui, p);
+                        ui.add_space(6.0);
+
+                        // Git Push Hook Anti-Poisoning Audit + Worktree Maintenance + Scheduled Catch-Up
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                            if btn_secondary(ui, p, "🔍 体检 Git Push Hook").clicked() {
+                                let risks = self.orch.audit_git_push_hooks();
+                                if risks.is_empty() {
+                                    self.set_toast("✓ Git Push Hook 体检安全：未发现可疑本地钩子脚本");
+                                } else {
+                                    let names: Vec<String> = risks.iter().map(|r| r.hook_name.clone()).collect();
+                                    self.set_toast(format!("⚠ 发现 {} 处本地 Git Hook：{}（推送前请人工复核）", risks.len(), names.join("、")));
+                                }
+                            }
+                            if btn_secondary(ui, p, "🧹 清理过期 Worktree (7天)").clicked() {
+                                let rep = self.orch.cleanup_stale_worktrees(7);
+                                self.set_toast(format!(
+                                    "Worktree 清理完成：扫描 {} · 移除 {} · 受保护 {}",
+                                    rep.scanned,
+                                    rep.removed.len(),
+                                    rep.protected.len()
+                                ));
+                            }
+                            let mut auto_pull = self.orch.auto_pull_before_worktree_enabled();
+                            if ui
+                                .checkbox(&mut auto_pull, "开分支前自动 git pull --ff-only")
+                                .on_hover_text("主干干净时自动快进拉取最新代码再建隔离 Worktree")
+                                .changed()
+                            {
+                                let _ = self.orch.set_auto_pull_before_worktree(auto_pull);
+                            }
+                        });
+                        if let Some(mf) = self.orch.project_manifest() {
+                            ui.add_space(4.0);
+                            ui.label(
+                                RichText::new(format!(
+                                    "已自动加载仓库清单：{}（{} 条生命周期脚本）",
+                                    mf.source_file.as_deref().unwrap_or("xyzcode.json"),
+                                    mf.scripts.len()
+                                ))
+                                .color(p.success_fg)
+                                .size(10.6),
+                            );
+                        }
+                        ui.add_space(6.0);
+                        hairline_divider(ui, p);
+                        ui.add_space(6.0);
+
+                        // Scheduled Catch-Up Pet Tasks (Survives sleep/restart!)
+                        let scheds = self.orch.scheduled_pet_tasks();
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!("🐾 宠物定时巡检任务（含休眠后自动补跑 · {} 条）", scheds.len()))
+                                    .color(p.fg)
+                                    .strong()
+                                    .size(11.4),
+                            );
+                            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                                if btn_ghost(ui, p, "+ 添加定时早报").clicked() {
+                                    let task = focusdeck_core::t3_powerpack::ScheduledPetTask {
+                                        id: format!("sched_{}", chrono::Utc::now().timestamp_millis()),
+                                        title: if self.sched_title.trim().is_empty() {
+                                            "宠物进度巡检".into()
+                                        } else {
+                                            self.sched_title.trim().to_string()
+                                        },
+                                        action: focusdeck_core::t3_powerpack::ScheduledTaskAction::PetProgressBrief,
+                                        prompt: String::new(),
+                                        interval_mins: self.sched_interval_mins.max(15),
+                                        enabled: true,
+                                        next_run_at: (chrono::Utc::now() + chrono::Duration::minutes(self.sched_interval_mins.max(15) as i64)).to_rfc3339(),
+                                        last_run_at: None,
+                                        run_count: 0,
+                                    };
+                                    if self.orch.save_scheduled_pet_task(task).is_ok() {
+                                        self.set_toast("已创建宠物定时巡检任务（关机错过会在开机时自动补跑）");
+                                    }
+                                }
+                            });
+                        });
+                        for st in scheds.iter().take(3) {
+                            ui.horizontal(|ui| {
+                                pill_badge(ui, p, st.action.label(), Tone::Neutral);
+                                ui.label(RichText::new(&st.title).color(p.fg_muted).size(10.8));
+                                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                                    if btn_ghost(ui, p, "×").clicked() {
+                                        let _ = self.orch.remove_scheduled_pet_task(&st.id);
+                                    }
+                                });
+                            });
+                        }
                         ui.add_space(6.0);
                         hairline_divider(ui, p);
                         ui.add_space(6.0);

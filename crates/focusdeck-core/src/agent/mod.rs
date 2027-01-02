@@ -9,8 +9,9 @@ mod http_sse;
 mod tool_dispatch;
 
 pub use cli_drivers::{
-    detect_env_provider_keys, discover_cli_drivers, fetch_provider_models,
-    normalize_openai_base_url, run_external_cli, test_provider_connectivity,
+    detect_env_provider_keys, discover_cli_drivers, discover_cli_drivers_with_custom,
+    fetch_provider_models, normalize_openai_base_url, run_custom_cli_agent, run_external_cli,
+    test_provider_connectivity,
 };
 
 use crate::secrets_vault::SecretsVault;

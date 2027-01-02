@@ -116,6 +116,93 @@ impl FocusDeckApp {
             self.render_lens_whisper_strip(ui, p, &lens_guidance, &unapplied_sugs, &hint_key);
         }
 
+        // T3 Paste Secret Guard: detect plaintext API keys / `KEY=value` before sending to cloud LLM!
+        let cur_len = self.chat_input.len();
+        if cur_len >= 14 && cur_len != self.paste_secret_dismissed_len {
+            let secrets = focusdeck_core::t3_powerpack::detect_pasted_secrets(&self.chat_input);
+            if !secrets.is_empty() {
+                Frame::NONE
+                    .fill(p.warning_surface)
+                    .corner_radius(CornerRadius::same(10))
+                    .stroke(Stroke::new(1.0_f32, p.warning.gamma_multiply(0.5)))
+                    .inner_margin(Margin::symmetric(10, 6))
+                    .show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                            pill_badge(ui, p, &format!("🔒 检测到 {} 处明文密钥", secrets.len()), Tone::Warning);
+                            let sample = secrets
+                                .iter()
+                                .take(2)
+                                .map(|s| format!("{} ({})", s.suggested_name, s.masked_preview))
+                                .collect::<Vec<_>>()
+                                .join(" · ");
+                            ui.label(RichText::new(sample).color(p.warning_fg).size(10.8));
+                            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                                if btn_ghost(ui, p, "忽略").clicked() {
+                                    self.paste_secret_dismissed_len = cur_len;
+                                }
+                                if btn_secondary(ui, p, "🔒 锁进保险箱并替换引用").clicked() {
+                                    match self.orch.vault_and_redact_draft(&self.chat_input) {
+                                        Ok((redacted, n, saved)) => {
+                                            self.chat_input = redacted;
+                                            self.paste_secret_dismissed_len = self.chat_input.len();
+                                            self.set_toast(if saved {
+                                                format!("已将 {} 条明文密钥加密锁入 secrets.vault 并替换为安全引用！", n)
+                                            } else {
+                                                format!("已将 {} 条明文密钥替换为安全占位引用（解锁保险箱后可自动存密）", n)
+                                            });
+                                        }
+                                        Err(e) => self.set_toast(e),
+                                    }
+                                }
+                            });
+                        });
+                    });
+                ui.add_space(5.0);
+            }
+        }
+
+        // T3 32 KiB Large-Paste Auto-Chip Folding: keeps composer silky-smooth on giant stack traces / JSON!
+        if self.chat_input.len() >= focusdeck_core::t3_powerpack::LARGE_PASTE_THRESHOLD_BYTES {
+            let huge = std::mem::take(&mut self.chat_input);
+            match focusdeck_core::t3_powerpack::fold_large_paste_to_chip(&self.orch.state_dir, &huge) {
+                Ok(att) => {
+                    self.set_toast(format!("已自动将超长粘贴折叠为附件芯片：{}", att.label));
+                    self.pending_large_pastes.push(att);
+                }
+                Err(_) => {
+                    self.chat_input = huge;
+                }
+            }
+        }
+        if !self.pending_large_pastes.is_empty() {
+            let mut drop_idx: Option<usize> = None;
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                for (idx, lp) in self.pending_large_pastes.iter().enumerate() {
+                    Frame::NONE
+                        .fill(p.card_elevated)
+                        .corner_radius(CornerRadius::same(8))
+                        .stroke(Stroke::new(1.0_f32, p.border_strong))
+                        .inner_margin(Margin::symmetric(8, 3))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 5.0;
+                                ui.label(RichText::new(format!("📄 {}", lp.label)).color(p.fg).size(10.8))
+                                    .on_hover_text(format!("{}\n{}", lp.preview, lp.saved_path.display()));
+                                if btn_ghost(ui, p, "×").clicked() {
+                                    drop_idx = Some(idx);
+                                }
+                            });
+                        });
+                }
+            });
+            if let Some(i) = drop_idx {
+                self.pending_large_pastes.remove(i);
+            }
+            ui.add_space(4.0);
+        }
+
         self.render_composer_input_box(ui, ctx, p, is_busy);
         self.render_composer_telemetry_strip(ui, p);
     }
@@ -462,6 +549,20 @@ impl FocusDeckApp {
                                 }
                                 Err(e) => self.set_toast(e),
                             }
+                        }
+                    }
+                    if btn_ghost(ui, p, "📸 截窗+上下文 (Ctrl+Shift+S)").clicked() {
+                        self.show_composer_attach = false;
+                        match focusdeck_core::t3_powerpack::capture_active_window_snapshot(&self.orch.workspace_dir()) {
+                            Ok(cap) => {
+                                self.pending_images.push(cap.image);
+                                self.chat_input.insert_str(
+                                    0,
+                                    &format!("[SnapShot · {} — {}]\n", cap.app_name, cap.window_title),
+                                );
+                                self.set_toast(format!("已截取前台窗口：{} ({})", cap.app_name, cap.window_title));
+                            }
+                            Err(e) => self.set_toast(format!("截窗失败: {}", e)),
                         }
                     }
                     if btn_ghost(ui, p, "粘贴剪贴板截图").clicked() {

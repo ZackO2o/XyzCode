@@ -200,7 +200,18 @@ impl FocusOrchestrator {
         let want_wt = compute_spec.profile == ComputeProfile::IsolatedWorktree
             || (g.auto_worktree_on_overlap && overlapping);
         let worktree = if want_wt && compute_spec.profile != ComputeProfile::FsDirect {
-            create_isolated_worktree(&cwd, &id)
+            if self.auto_pull_before_worktree_enabled() {
+                let _ = crate::project_config::auto_pull_ff_if_clean(&cwd);
+            }
+            let wt = create_isolated_worktree(&cwd, &id);
+            if let Some(ref w) = wt {
+                // Zero-migration `xyzcode.json` / `t3.json` `runOnWorktreeCreate` hook!
+                if let Some(setup_cmd) = crate::project_config::manifest_worktree_setup_command(&cwd) {
+                    let wt_dir = Path::new(&w.worktree_path);
+                    let _ = crate::tools::execute_sandboxed_shell(wt_dir, &setup_cmd, false);
+                }
+            }
+            wt
         } else {
             None
         };

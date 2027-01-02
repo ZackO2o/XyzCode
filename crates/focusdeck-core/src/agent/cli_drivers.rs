@@ -171,6 +171,90 @@ fn spawn_with_timeout(mut cmd: Command, timeout_secs: u64) -> Result<std::proces
     }
 }
 
+pub fn discover_cli_drivers_with_custom(
+    customs: &[crate::t3_powerpack::CustomCliAgentSpec],
+) -> Vec<CliDriverInfo> {
+    let mut out = discover_cli_drivers();
+    let finder = if cfg!(target_os = "windows") { "where.exe" } else { "which" };
+    for spec in customs {
+        if out.iter().any(|d| d.id == spec.id) {
+            continue;
+        }
+        let resolved = if Path::new(&spec.command).is_file() {
+            Some(spec.command.clone())
+        } else {
+            Command::new(finder)
+                .arg(&spec.command)
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .and_then(|o| {
+                    String::from_utf8_lossy(&o.stdout)
+                        .lines()
+                        .map(|l| l.trim().to_string())
+                        .find(|l| !l.is_empty())
+                })
+        };
+        out.push(CliDriverInfo {
+            id: spec.id.clone(),
+            name: if spec.is_acp {
+                format!("{} [ACP]", spec.name)
+            } else {
+                spec.name.clone()
+            },
+            command: spec.command.clone(),
+            installed: resolved.is_some(),
+            resolved_path: resolved,
+            tagline: if spec.tagline.is_empty() {
+                "自定义 / ACP 通用本地 Agent".into()
+            } else {
+                spec.tagline.clone()
+            },
+        });
+    }
+    out
+}
+
+/// Runs a user-registered custom / generic ACP CLI agent with literal argv (ZERO shell expansion!).
+pub fn run_custom_cli_agent(
+    spec: &crate::t3_powerpack::CustomCliAgentSpec,
+    cwd: &Path,
+    prompt: &str,
+) -> Result<String, String> {
+    if prompt.contains('\0') || spec.command.contains('\0') {
+        return Err("安全拦截：自定义 CLI 命令或提示词含非法 NUL 字节".into());
+    }
+    let mut built_args: Vec<String> = Vec::new();
+    let mut substituted = false;
+    for a in &spec.args {
+        if a.contains('\0') {
+            return Err("安全拦截：自定义 CLI 参数含非法 NUL 字节".into());
+        }
+        if a.contains("{prompt}") {
+            built_args.push(a.replace("{prompt}", prompt));
+            substituted = true;
+        } else {
+            built_args.push(a.clone());
+        }
+    }
+    if !substituted {
+        built_args.push(prompt.to_string());
+    }
+    let mut cmd = Command::new(&spec.command);
+    cmd.args(&built_args).current_dir(cwd);
+    let out = spawn_with_timeout(cmd, EXTERNAL_CLI_TIMEOUT_SECS)?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        Err(if err.is_empty() {
+            format!("{} 退出码 {}", spec.command, out.status.code().unwrap_or(-1))
+        } else {
+            err
+        })
+    }
+}
+
 pub fn run_external_cli(driver_id: &str, cwd: &Path, prompt: &str) -> Result<String, String> {
     if prompt.contains('\0') {
         return Err("安全拦截：外部 CLI 提示词包含非法 NUL 字节".into());
@@ -192,7 +276,7 @@ pub fn run_external_cli(driver_id: &str, cwd: &Path, prompt: &str) -> Result<Str
         _ => vec![prompt],
     };
     let low_exe = exe.to_lowercase();
-    let cmd = if cfg!(target_os = "windows") && (low_exe.ends_with(".cmd") || low_exe.ends_with(".bat")) {
+    let mut cmd = if cfg!(target_os = "windows") && (low_exe.ends_with(".cmd") || low_exe.ends_with(".bat")) {
         if let Some((node_bin, script)) = resolve_npm_cmd_node_target(Path::new(&exe)) {
             let mut c = Command::new(node_bin);
             c.arg(script).args(&args).current_dir(cwd);
@@ -208,6 +292,10 @@ pub fn run_external_cli(driver_id: &str, cwd: &Path, prompt: &str) -> Result<Str
         c.args(&args).current_dir(cwd);
         c
     };
+    // T3 Code Issue #41973 hardening: headless/SSH `agy` needs file token storage fallback!
+    if driver_id == "agy" && std::env::var("SSH_CONNECTION").is_ok() {
+        cmd.env("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", "1");
+    }
 
     let out = spawn_with_timeout(cmd, EXTERNAL_CLI_TIMEOUT_SECS)?;
     if out.status.success() {

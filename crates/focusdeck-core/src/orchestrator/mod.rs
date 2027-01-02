@@ -210,6 +210,26 @@ impl FocusOrchestrator {
             store.migrate_welcome_message(&welcome_body, "XyzCode");
         }
 
+        // Startup Orphan Worker Healer (T3 `01_architecture.md` iron rule):
+        // cleanly recover any tasks left in Running/Verifying from a previous abrupt crash.
+        for mut t in store.list_tasks() {
+            if matches!(
+                t.status,
+                crate::types::TaskStatus::Running
+                    | crate::types::TaskStatus::Verifying
+                    | crate::types::TaskStatus::Reworking
+            ) {
+                t.status = crate::types::TaskStatus::NeedsReview;
+                t.last_summary = format!(
+                    "检测到上次异常中断遗留的运行中任务，已安全恢复为待复核。{}",
+                    t.last_summary
+                );
+                t.live_heartbeat = None;
+                t.updated_at = Utc::now().to_rfc3339();
+                let _ = store.save_task(&t);
+            }
+        }
+
         // Seed 6 out-of-the-box Context Bank entries on first initialization (never re-seeds if user intentionally cleared)
         if store.get_meta("context_bank_seeded").is_none() {
             if store.list_bank_entries().is_empty() {
@@ -1933,5 +1953,231 @@ impl FocusOrchestrator {
         let out = dir.join(if safe_name.is_empty() { "deliverable.txt".into() } else { safe_name });
         std::fs::write(&out, content)?;
         Ok(out)
+    }
+
+    // =========================================================================
+    // T3-Inspired Pure-Rust Powerpack Orchestrator APIs
+    // =========================================================================
+
+    pub fn project_manifest(&self) -> Option<crate::project_config::ProjectManifest> {
+        crate::project_config::load_project_manifest(&self.workspace_dir())
+    }
+
+    pub fn discover_multi_repos(&self) -> Vec<crate::project_config::DiscoveredRepo> {
+        crate::project_config::discover_multi_repos(&self.workspace_dir())
+    }
+
+    pub fn create_and_switch_scratch(&self, label: Option<&str>) -> Result<std::path::PathBuf, String> {
+        let dir = crate::project_config::create_scratch_workspace(&self.state_dir, label)?;
+        self.set_workspace_dir(&dir).map_err(|e| e.to_string())?;
+        Ok(dir)
+    }
+
+    pub fn is_in_scratch_workspace(&self) -> bool {
+        crate::project_config::is_scratch_workspace(&self.state_dir, &self.workspace_dir())
+    }
+
+    pub fn promote_scratch_workspace(&self) -> Result<String, String> {
+        crate::project_config::promote_scratch_to_git_project(&self.workspace_dir())
+    }
+
+    pub fn audit_git_push_hooks(&self) -> Vec<crate::project_config::GitHookRisk> {
+        crate::project_config::audit_git_push_hooks(&self.workspace_dir())
+    }
+
+    pub fn auto_pull_before_worktree_enabled(&self) -> bool {
+        self.store
+            .get_meta(crate::t3_powerpack::META_AUTO_PULL_WORKTREE)
+            .map(|v| v == "1")
+            .unwrap_or(false)
+    }
+
+    pub fn set_auto_pull_before_worktree(&self, on: bool) -> Result<()> {
+        self.store.set_meta(
+            crate::t3_powerpack::META_AUTO_PULL_WORKTREE,
+            if on { "1" } else { "0" },
+        )
+    }
+
+    pub fn cleanup_stale_worktrees(&self, max_age_days: u64) -> crate::project_config::WorktreeCleanupReport {
+        crate::project_config::cleanup_stale_worktrees(&self.workspace_dir(), max_age_days, true, true)
+    }
+
+    pub fn discover_all_local_skills(&self) -> Vec<crate::t3_powerpack::DiscoveredLocalSkill> {
+        crate::t3_powerpack::discover_all_local_skills(&self.workspace_dir())
+    }
+
+    pub fn custom_cli_agents(&self) -> Vec<crate::t3_powerpack::CustomCliAgentSpec> {
+        self.store
+            .get_meta(crate::t3_powerpack::META_CUSTOM_CLI_AGENTS)
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save_custom_cli_agent(&self, spec: crate::t3_powerpack::CustomCliAgentSpec) -> Result<()> {
+        let mut list = self.custom_cli_agents();
+        list.retain(|x| x.id != spec.id);
+        list.push(spec);
+        self.store.set_meta(
+            crate::t3_powerpack::META_CUSTOM_CLI_AGENTS,
+            &serde_json::to_string(&list)?,
+        )
+    }
+
+    pub fn remove_custom_cli_agent(&self, id: &str) -> Result<()> {
+        let mut list = self.custom_cli_agents();
+        list.retain(|x| x.id != id);
+        self.store.set_meta(
+            crate::t3_powerpack::META_CUSTOM_CLI_AGENTS,
+            &serde_json::to_string(&list)?,
+        )
+    }
+
+    pub fn fast_aux_engine(&self) -> crate::t3_powerpack::FastAuxEngineConfig {
+        self.store
+            .get_meta(crate::t3_powerpack::META_FAST_AUX_ENGINE)
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save_fast_aux_engine(&self, cfg: &crate::t3_powerpack::FastAuxEngineConfig) -> Result<()> {
+        self.store.set_meta(
+            crate::t3_powerpack::META_FAST_AUX_ENGINE,
+            &serde_json::to_string(cfg)?,
+        )
+    }
+
+    pub fn scheduled_pet_tasks(&self) -> Vec<crate::t3_powerpack::ScheduledPetTask> {
+        self.store
+            .get_meta(crate::t3_powerpack::META_SCHEDULED_PET_TASKS)
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save_scheduled_pet_task(&self, task: crate::t3_powerpack::ScheduledPetTask) -> Result<()> {
+        let mut list = self.scheduled_pet_tasks();
+        list.retain(|x| x.id != task.id);
+        list.insert(0, task);
+        list.truncate(20);
+        self.store.set_meta(
+            crate::t3_powerpack::META_SCHEDULED_PET_TASKS,
+            &serde_json::to_string(&list)?,
+        )
+    }
+
+    pub fn remove_scheduled_pet_task(&self, id: &str) -> Result<()> {
+        let mut list = self.scheduled_pet_tasks();
+        list.retain(|x| x.id != id);
+        self.store.set_meta(
+            crate::t3_powerpack::META_SCHEDULED_PET_TASKS,
+            &serde_json::to_string(&list)?,
+        )
+    }
+
+    /// Evaluates due scheduled pet tasks (including Catch-Up runs missed while computer slept!).
+    pub fn poll_due_scheduled_pet_tasks(&self) -> Vec<String> {
+        let now = Utc::now();
+        let mut list = self.scheduled_pet_tasks();
+        let mut reports = Vec::new();
+        let mut dirty = false;
+        for t in &mut list {
+            if !t.is_due(now) {
+                continue;
+            }
+            dirty = true;
+            t.advance_after_run(now);
+            let msg = match t.action {
+                crate::t3_powerpack::ScheduledTaskAction::PetProgressBrief => {
+                    let brief = self.pet_session_relay_brief();
+                    let line = if brief.relay_summary_line.is_empty() {
+                        "工作区干净，暂无待办积压".into()
+                    } else {
+                        brief.relay_summary_line
+                    };
+                    self.dispatch_notification(
+                        crate::notify::NotifyEventKind::TaskDone,
+                        &format!("🐾 定时进度简报 · {}", t.title),
+                        &line,
+                    );
+                    format!("🐾 已执行定时简报「{}」", t.title)
+                }
+                crate::t3_powerpack::ScheduledTaskAction::GithubRadarBrief => {
+                    let act = self.github_actionable_count();
+                    let line = format!("GitHub 7 维雷达当前有 {} 条待处理 PR/Issue", act);
+                    self.dispatch_notification(
+                        crate::notify::NotifyEventKind::GitHubDigest,
+                        &format!("🐾 GitHub 定时巡检 · {}", t.title),
+                        &line,
+                    );
+                    format!("🐾 已执行 GitHub 巡检「{}」({})", t.title, line)
+                }
+                crate::t3_powerpack::ScheduledTaskAction::PromptTurn => {
+                    let p = if t.prompt.trim().is_empty() {
+                        "梳理项目进展并检查潜在隐患".into()
+                    } else {
+                        t.prompt.clone()
+                    };
+                    let _ = self.enqueue_speculative_move(
+                        "coordinator",
+                        crate::oracle::MoveCondition::OnSuccess,
+                        &p,
+                    );
+                    format!("🐾 定时指令「{}」已加入执行队列", t.title)
+                }
+            };
+            reports.push(msg);
+        }
+        if dirty {
+            if let Ok(json) = serde_json::to_string(&list) {
+                let _ = self
+                    .store
+                    .set_meta(crate::t3_powerpack::META_SCHEDULED_PET_TASKS, &json);
+            }
+        }
+        reports
+    }
+
+    /// Locks detected plaintext secrets from a draft into `secrets.vault` (if unlocked) or strips them cleanly.
+    pub fn vault_and_redact_draft(&self, draft: &str) -> Result<(String, usize, bool), String> {
+        let found = crate::t3_powerpack::detect_pasted_secrets(draft);
+        if found.is_empty() {
+            return Ok((draft.to_string(), 0, false));
+        }
+        let mut stored_in_vault = false;
+        if let Ok(mut v) = self.secrets_vault.lock() {
+            if v.is_unlocked() {
+                for s in &found {
+                    let _ = v.set_secret(&s.suggested_name, &s.raw_value, "粘贴防泄密自动存入");
+                }
+                stored_in_vault = true;
+            }
+        }
+        let redacted = crate::t3_powerpack::replace_secrets_with_vault_refs(draft, &found);
+        Ok((redacted, found.len(), stored_in_vault))
+    }
+
+    /// Zero-token `/wrapped` coding & ROI summary report straight from SQLite!
+    pub fn build_wrapped_report(&self) -> String {
+        let roi = self.compute_roi();
+        let brief = self.pet_session_relay_brief();
+        let comp = self.companion_state();
+        let top: Vec<String> = brief
+            .frequent_phrases
+            .iter()
+            .filter(|p| !p.is_default_hint)
+            .take(4)
+            .map(|p| format!("「{}」×{}", p.text, p.count))
+            .collect();
+        crate::t3_powerpack::build_wrapped_digest_markdown(
+            brief.total_messages_remembered,
+            roi.accepted_tasks as usize,
+            roi.first_pass_rate_pct,
+            roi.aci_chars_saved as usize,
+            roi.dead_end_prune_hits as usize,
+            &comp.nickname,
+            comp.xp,
+            brief.taste_rules_count,
+            &top,
+        )
     }
 }

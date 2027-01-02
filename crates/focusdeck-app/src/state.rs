@@ -151,6 +151,22 @@ pub(crate) struct FocusDeckApp {
     pub(crate) pet_relay_dismissed: bool,
     pub(crate) pet_taste_input: String,
     pub(crate) show_pet_ledger: bool,
+    // T3-Inspired Powerpack UI State (Secrets Paste Guard · 32KB Chip · Custom ACP CLI · Aux Engine · Scheduler · Multi-Repo)
+    pub(crate) pending_large_pastes: Vec<focusdeck_core::t3_powerpack::LargePasteAttachment>,
+    pub(crate) paste_secret_dismissed_len: usize,
+    pub(crate) custom_cli_name: String,
+    pub(crate) custom_cli_cmd: String,
+    pub(crate) custom_cli_args: String,
+    pub(crate) custom_cli_is_acp: bool,
+    pub(crate) aux_engine_enabled: bool,
+    pub(crate) aux_engine_url: String,
+    pub(crate) aux_engine_model: String,
+    pub(crate) aux_engine_key: String,
+    pub(crate) sched_title: String,
+    pub(crate) sched_interval_mins: u64,
+    pub(crate) last_sched_poll: Option<std::time::Instant>,
+    pub(crate) discovered_repos: Vec<focusdeck_core::project_config::DiscoveredRepo>,
+    pub(crate) local_skills_cache: Vec<focusdeck_core::t3_powerpack::DiscoveredLocalSkill>,
     pub(crate) palette: Palette,
     pub(crate) tab: MainTab,
     pub(crate) left_pane_mode: LeftPaneMode,
@@ -1044,6 +1060,20 @@ impl FocusDeckApp {
             );
         }
 
+        let init_aux = orch.fast_aux_engine();
+        let init_aux_url = if init_aux.base_url.is_empty() {
+            "http://localhost:11434/v1".into()
+        } else {
+            init_aux.base_url.clone()
+        };
+        let init_aux_model = if init_aux.model.is_empty() {
+            "qwen2.5:7b".into()
+        } else {
+            init_aux.model.clone()
+        };
+        let init_repos = orch.discover_multi_repos();
+        let init_local_skills = orch.discover_all_local_skills();
+
         Self {
             rt,
             orch,
@@ -1059,6 +1089,21 @@ impl FocusDeckApp {
             pet_relay_dismissed: false,
             pet_taste_input: String::new(),
             show_pet_ledger: snap_pet_brain && initial_tab == MainTab::Cockpit,
+            pending_large_pastes: Vec::new(),
+            paste_secret_dismissed_len: 0,
+            custom_cli_name: String::new(),
+            custom_cli_cmd: String::new(),
+            custom_cli_args: "-p {prompt}".into(),
+            custom_cli_is_acp: false,
+            aux_engine_enabled: init_aux.enabled,
+            aux_engine_url: init_aux_url,
+            aux_engine_model: init_aux_model,
+            aux_engine_key: init_aux.api_key,
+            sched_title: "每日宠物早报与防漏巡检".into(),
+            sched_interval_mins: 60,
+            last_sched_poll: None,
+            discovered_repos: init_repos,
+            local_skills_cache: init_local_skills,
             palette,
             tab: initial_tab,
             left_pane_mode,
@@ -1569,6 +1614,57 @@ impl FocusDeckApp {
                 self.digest_modal = Some(self.orch.generate_zero_token_digest());
                 true
             }
+            "/wrapped" | "/战报" => {
+                self.digest_modal = Some(self.orch.build_wrapped_report());
+                true
+            }
+            "/scratch" | "/草稿" => {
+                let lbl = parts.collect::<Vec<_>>().join("-");
+                let opt = if lbl.trim().is_empty() { None } else { Some(lbl.as_str()) };
+                match self.orch.create_and_switch_scratch(opt) {
+                    Ok(dir) => {
+                        self.reset_workspace_view_state();
+                        self.discovered_repos = self.orch.discover_multi_repos();
+                        self.set_toast(format!("已进入无项目草稿区：{}（满意可一键升格为 Git 项目）", dir.display()));
+                    }
+                    Err(e) => self.set_toast(e),
+                }
+                true
+            }
+            "/snapshot" | "/截窗" => {
+                match focusdeck_core::t3_powerpack::capture_active_window_snapshot(&self.orch.workspace_dir()) {
+                    Ok(cap) => {
+                        self.pending_images.push(cap.image);
+                        let note = format!("[SnapShot · {} — {}]\n", cap.app_name, cap.window_title);
+                        self.chat_input.insert_str(0, &note);
+                        self.tab = MainTab::Chat;
+                        self.set_toast(format!("已截取当前窗口：{} ({})", cap.app_name, cap.window_title));
+                    }
+                    Err(e) => self.set_toast(format!("截窗失败: {}", e)),
+                }
+                true
+            }
+            "/skills" => {
+                self.local_skills_cache = self.orch.discover_all_local_skills();
+                self.tab = MainTab::Providers;
+                self.set_toast(format!("已自动发现 {} 项本机跨生态技能 (SKILL.md)", self.local_skills_cache.len()));
+                true
+            }
+            "/hooks" => {
+                let risks = self.orch.audit_git_push_hooks();
+                if risks.is_empty() {
+                    self.set_toast("Git Push Hook 体检通过：当前仓库未发现可疑本地钩子脚本");
+                } else {
+                    let names: Vec<String> = risks.iter().map(|r| r.hook_name.clone()).collect();
+                    self.set_toast(format!("⚠ 检测到 {} 处本地 Git Hook：{}（推送前请人工复核）", risks.len(), names.join("、")));
+                }
+                true
+            }
+            "/mobile" => {
+                self.tab = MainTab::Gateway;
+                self.set_toast("已在「安全与网关 → 远端加密配对审批桥」为你展示手机拍板 PWA 地址");
+                true
+            }
             "/evolve" => {
                 match self.orch.trigger_l5_evolution() {
                     Some(prop) => self.set_toast(format!("已生成 L5 提案「{}」并推入 L2 拍板台", prop.title)),
@@ -1812,8 +1908,19 @@ impl FocusDeckApp {
             self.set_toast("主控正在生成中，已将指令填入对话输入框，可点「插话」或「+1 预排」");
             return;
         }
+        let mut final_prompt = prompt;
+        let pastes = std::mem::take(&mut self.pending_large_pastes);
+        for lp in pastes {
+            final_prompt.push_str(&format!(
+                "\n\n---\n[附件 · {} · 本地路径: {}]\n{}\n",
+                lp.label,
+                lp.saved_path.display(),
+                lp.content
+            ));
+        }
+        self.paste_secret_dismissed_len = 0;
         // Immediate <0.5ms pet stance reaction right as the user hits Enter (zero network wait!)
-        let _ = self.orch.pet_react_to_command(&prompt, false);
+        let _ = self.orch.pet_react_to_command(&final_prompt, false);
         let orch = Arc::clone(&self.orch);
         let images = std::mem::take(&mut self.pending_images);
         let cli = if self.selected_cli.is_empty() {
@@ -1825,7 +1932,7 @@ impl FocusDeckApp {
         let ctx_clone = ctx.clone();
         self.rt.spawn(async move {
             if let Err(e) = orch
-                .send_chat_with_images(&prompt, images, cli.as_deref(), None)
+                .send_chat_with_images(&final_prompt, images, cli.as_deref(), None)
                 .await
             {
                 if let Ok(mut t) = toast.lock() {

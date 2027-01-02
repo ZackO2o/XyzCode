@@ -611,7 +611,11 @@ impl FocusOrchestrator {
         let mut turn_circuit_broken = false;
 
         let result_msg = if let Some(cli_id) = external_cli.filter(|s| !s.is_empty()) {
-            let res = run_external_cli(cli_id, &cwd, &enriched_prompt);
+            let res = if let Some(spec) = self.custom_cli_agents().into_iter().find(|c| c.id == cli_id) {
+                crate::agent::run_custom_cli_agent(&spec, &cwd, &enriched_prompt)
+            } else {
+                run_external_cli(cli_id, &cwd, &enriched_prompt)
+            };
             turn_passed = res.is_ok();
             ChatMessage {
                 id: format!("msg_{}", &Uuid::new_v4().to_string()[..8]),

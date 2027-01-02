@@ -500,6 +500,19 @@ impl FocusDeckApp {
                                             self.set_toast(format!("已切换工作区: {}", dir.display()));
                                         }
                                     }
+                                    if btn_ghost(ui, p, "草稿")
+                                        .on_hover_text("进入无项目临时草稿区（Scratch Mode，免选仓库即可开干，随时升格 Git 项目）")
+                                        .clicked()
+                                    {
+                                        match self.orch.create_and_switch_scratch(None) {
+                                            Ok(dir) => {
+                                                self.reset_workspace_view_state();
+                                                self.discovered_repos = self.orch.discover_multi_repos();
+                                                self.set_toast(format!("已切入无项目草稿区：{}", dir.display()));
+                                            }
+                                            Err(e) => self.set_toast(e),
+                                        }
+                                    }
                                     if btn_ghost(ui, p, tr(lang, "nav.branch"))
                                         .on_hover_text("新建隔离 Git Worktree 分支（独立并行分支 + 初始化脚本）")
                                         .clicked()
@@ -531,7 +544,44 @@ impl FocusDeckApp {
                                     });
                                 ui.label(RichText::new(&proj_name).color(p.fg).strong().size(12.2))
                                     .on_hover_text(ws.to_string_lossy().to_string());
+                                if self.orch.is_in_scratch_workspace() {
+                                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                                        if btn_ghost(ui, p, "升格Git")
+                                            .on_hover_text("一键 git init 将当前临时草稿区升格为正式 Git 项目")
+                                            .clicked()
+                                        {
+                                            match self.orch.promote_scratch_workspace() {
+                                                Ok(msg) => {
+                                                    self.refresh_workspace_views_async(ctx);
+                                                    self.set_toast(msg);
+                                                }
+                                                Err(e) => self.set_toast(e),
+                                            }
+                                        }
+                                    });
+                                }
                             });
+                            if self.discovered_repos.len() > 1 {
+                                ui.add_space(4.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = Vec2::new(4.0, 3.0);
+                                    for r in self.discovered_repos.clone().iter().take(4) {
+                                        let lbl = if r.dirty_files > 0 {
+                                            format!("{}*{}", truncate_chars(&r.name, 8), r.dirty_files)
+                                        } else {
+                                            truncate_chars(&r.name, 9)
+                                        };
+                                        if btn_ghost(ui, p, &lbl)
+                                            .on_hover_text(format!("多仓切换：{} ({})", r.abs_path, r.branch))
+                                            .clicked()
+                                        {
+                                            let _ = self.orch.set_workspace_dir(std::path::Path::new(&r.abs_path));
+                                            self.reset_workspace_view_state();
+                                            self.set_toast(format!("已切换子仓库：{}", r.name));
+                                        }
+                                    }
+                                });
+                            }
                             ui.add_space(5.0);
 
                             // Active Worktree + Live Worktree List (Multi-Worktree & Multi-Project Switcher)
