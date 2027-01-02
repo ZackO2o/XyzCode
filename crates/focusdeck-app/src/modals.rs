@@ -408,6 +408,7 @@ impl FocusDeckApp {
                     ("run_snapshot", "SnapShots 截取当前前台窗口与上下文", "Ctrl+Shift+S", "jc snapshot screen"),
                     ("audit_hooks", "体检仓库本地 Git Push Hook（防供应链投毒）", "/hooks", "gz hook audit"),
                     ("open_mobile_pwa", "打开手机远程拍板 PWA 与配对码", "/mobile", "sj mobile remote pwa"),
+                    ("check_update", "检查并下载 XyzCode 自动更新 (SHA-256 校验)", "/update", "gx sj update upgrade version"),
                     ("export_settings", "导出无密便携配置 (settings.json)", "JSON", "pz settings dotfiles"),
                     ("toggle_mode", "切换模式：常驻管家 K≥3 ↔ 单线直聊 K=1", "/mode", "gj zl ms mode steward"),
                     ("open_appearance", "切换语言与 5 套精选配色（简/繁/EN/日/韩）", "LANG", "yy lang theme ps color appearance"),
@@ -610,6 +611,10 @@ impl FocusDeckApp {
                         "open_mobile_pwa" => {
                             self.tab = MainTab::Gateway;
                             self.set_toast("在「六、远端加密配对审批桥」复制手机远程拍板 PWA 链接");
+                        }
+                        "check_update" => {
+                            self.show_update_modal = true;
+                            self.trigger_update_check_async(ctx, false);
                         }
                         "open_workers" => self.tab = MainTab::Workers,
                         "open_workflows" => self.tab = MainTab::Workflows,

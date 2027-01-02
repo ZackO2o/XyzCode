@@ -164,6 +164,8 @@ impl eframe::App for FocusDeckApp {
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             if self.show_first_run_setup {
                 self.complete_first_run_setup();
+            } else if self.show_update_modal {
+                self.show_update_modal = false;
             } else if self.show_appearance_popover {
                 self.show_appearance_popover = false;
             } else if self.show_cmd_palette {
@@ -611,6 +613,9 @@ impl eframe::App for FocusDeckApp {
         self.render_plugin_risk_modal(ctx, &p);
         if self.show_appearance_popover {
             self.render_appearance_popover(ctx, &p);
+        }
+        if self.show_update_modal {
+            self.render_update_modal(ctx, &p);
         }
         if self.show_first_run_setup {
             self.render_first_run_setup_modal(ctx, &p);

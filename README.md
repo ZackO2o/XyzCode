@@ -191,17 +191,17 @@ flowchart LR
 
 ## 🚀 Quick Start & Multi-OS Downloads
 
-### Download Prebuilt Release (`v1.0.0`)
+### Download Prebuilt Release (`v1.1.0`)
 
-Grab the native package for your OS from [**GitHub Releases**](https://github.com/ZackO2o/XyzCode/releases/latest):
+Grab the native package for your OS from [**GitHub Releases**](https://github.com/ZackO2o/XyzCode/releases/latest) (built-in SHA-256 auto-updater included!):
 
 | OS | Architecture | Package | Includes |
 | :--- | :--- | :--- | :--- |
-| **Windows** | x64 (`x86_64`) | `XyzCode-v1.0.0-windows-x64.zip` (**7.73 MB**) | `xyzcode-studio.exe` + `xyzcode.exe` |
-| **macOS** | Apple Silicon (`arm64`) | `XyzCode-v1.0.0-macos-arm64.dmg` | `XyzCode.app` + `xyzcode` CLI |
-| **macOS** | Intel (`x64`) | `XyzCode-v1.0.0-macos-x64.dmg` | `XyzCode.app` + `xyzcode` CLI |
-| **Linux** | x64 (`x86_64`) | `XyzCode-v1.0.0-linux-x64.tar.gz` | `xyzcode-studio` + `xyzcode` + `.desktop` + `install.sh` |
-| **Linux** | ARM64 (`aarch64`) | `XyzCode-v1.0.0-linux-arm64.tar.gz` | `xyzcode-studio` + `xyzcode` + `.desktop` + `install.sh` |
+| **Windows** | x64 (`x86_64`) | `XyzCode-v1.1.0-windows-x64.zip` (**~7.9 MB**) | `xyzcode-studio.exe` + `xyzcode.exe` |
+| **macOS** | Apple Silicon (`arm64`) | `XyzCode-v1.1.0-macos-arm64.dmg` | `XyzCode.app` + `xyzcode` CLI |
+| **macOS** | Intel (`x64`) | `XyzCode-v1.1.0-macos-x64.dmg` | `XyzCode.app` + `xyzcode` CLI |
+| **Linux** | x64 (`x86_64`) | `XyzCode-v1.1.0-linux-x64.tar.gz` | `xyzcode-studio` + `xyzcode` + `.desktop` + `install.sh` |
+| **Linux** | ARM64 (`aarch64`) | `XyzCode-v1.1.0-linux-arm64.tar.gz` | `xyzcode-studio` + `xyzcode` + `.desktop` + `install.sh` |
 
 ### Build From Source (Pure Rust)
 
@@ -209,7 +209,7 @@ Grab the native package for your OS from [**GitHub Releases**](https://github.co
 git clone https://github.com/ZackO2o/XyzCode.git
 cd XyzCode
 
-# Run all 96 workspace unit & live E2E tests (zero warnings)
+# Run all 98 workspace unit & live E2E tests (zero warnings)
 RUSTFLAGS="-D warnings" cargo test --workspace
 
 # Build optimized LTO native binaries (~9.5 MB GUI + ~5.8 MB CLI)

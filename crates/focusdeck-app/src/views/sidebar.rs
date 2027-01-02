@@ -895,6 +895,51 @@ impl FocusDeckApp {
                                 if btn_ghost(ui, p, "↻").on_hover_text("刷新工作区状态").clicked() {
                                     self.refresh_workspace_views();
                                 }
+                                let upd_tag = self
+                                    .update_available
+                                    .lock()
+                                    .ok()
+                                    .and_then(|g| g.clone())
+                                    .filter(|c| c.has_update)
+                                    .and_then(|c| {
+                                        let skipped = self
+                                            .orch
+                                            .store
+                                            .get_meta(focusdeck_core::updater::META_SKIPPED_UPDATE_TAG);
+                                        if skipped.as_deref() == Some(c.latest_tag.as_str()) {
+                                            None
+                                        } else {
+                                            Some(c.latest_tag)
+                                        }
+                                    });
+                                if let Some(tag) = upd_tag {
+                                    let b = ui
+                                        .add(
+                                            egui::Button::new(
+                                                RichText::new(format!("↑ {}", tag))
+                                                    .color(p.success_fg)
+                                                    .strong()
+                                                    .size(10.0),
+                                            )
+                                            .fill(p.success_surface)
+                                            .stroke(Stroke::new(1.0_f32, p.success.gamma_multiply(0.4)))
+                                            .corner_radius(CornerRadius::same(6)),
+                                        )
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .on_hover_text("发现新版本，点击查看更新日志并一键校验升级");
+                                    if b.clicked() {
+                                        self.show_update_modal = true;
+                                    }
+                                } else if btn_ghost(ui, p, "↑")
+                                    .on_hover_text(format!(
+                                        "检查 XyzCode 更新（当前 v{} · /update）",
+                                        env!("CARGO_PKG_VERSION")
+                                    ))
+                                    .clicked()
+                                {
+                                    self.show_update_modal = true;
+                                    self.trigger_update_check_async(ctx, false);
+                                }
                             });
                         });
                     });

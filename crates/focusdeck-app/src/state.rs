@@ -171,6 +171,13 @@ pub(crate) struct FocusDeckApp {
     pub(crate) local_skills_cache: Vec<focusdeck_core::t3_powerpack::DiscoveredLocalSkill>,
     pub(crate) gw_bind_lan: bool,
     pub(crate) pr_hook_warn_open: bool,
+    // Built-in Pure-Rust SHA-256 Auto-Updater state
+    pub(crate) auto_check_updates: bool,
+    pub(crate) update_check_busy: Arc<AtomicBool>,
+    pub(crate) update_download_busy: Arc<AtomicBool>,
+    pub(crate) update_available: Arc<Mutex<Option<focusdeck_core::updater::UpdateCheckResult>>>,
+    pub(crate) update_downloaded: Arc<Mutex<Option<focusdeck_core::updater::DownloadedUpdate>>>,
+    pub(crate) show_update_modal: bool,
     pub(crate) palette: Palette,
     pub(crate) tab: MainTab,
     pub(crate) left_pane_mode: LeftPaneMode,
@@ -1083,6 +1090,56 @@ impl FocusDeckApp {
             (Vec::new(), Vec::new())
         };
 
+        let auto_check_updates = orch
+            .store
+            .get_meta(focusdeck_core::updater::META_AUTO_CHECK_UPDATES)
+            .map(|v| v != "0")
+            .unwrap_or(true);
+        let snap_update_modal =
+            std::env::var("FOCUSDECK_SNAPSHOT_UPDATE_MODAL").ok().as_deref() == Some("1");
+        let update_available: Arc<Mutex<Option<focusdeck_core::updater::UpdateCheckResult>>> =
+            Arc::new(Mutex::new(if snap_update_modal {
+                Some(focusdeck_core::updater::UpdateCheckResult {
+                    current_version: focusdeck_core::updater::CURRENT_APP_VERSION.to_string(),
+                    latest_tag: "v1.2.0".into(),
+                    has_update: true,
+                    release_url: "https://github.com/ZackO2o/XyzCode/releases/tag/v1.2.0".into(),
+                    release_notes: "## What's New in v1.2.0\n- 内置纯 Rust SHA-256 自动更新器，支持一键下载校验与无缝重启\n- 手机扫码远程拍板 PWA 支持局域网自动发现\n- 宠物 SQLite 记忆灵魂与 3 档全权代批优化".into(),
+                    asset_name: Some("XyzCode-v1.2.0-windows-x64.zip".into()),
+                    asset_download_url: Some("https://github.com/ZackO2o/XyzCode/releases/download/v1.2.0/XyzCode-v1.2.0-windows-x64.zip".into()),
+                    asset_size_bytes: 8_240_000,
+                    checksum_url: Some("https://github.com/ZackO2o/XyzCode/releases/download/v1.2.0/SHA256SUMS.txt".into()),
+                    checked_at: chrono::Utc::now().to_rfc3339(),
+                })
+            } else {
+                None
+            }));
+        let update_check_busy = Arc::new(AtomicBool::new(false));
+        if !is_snapshot_mode && auto_check_updates {
+            let last_chk = orch.store.get_meta(focusdeck_core::updater::META_LAST_UPDATE_CHECK_AT);
+            if focusdeck_core::updater::should_auto_check_now(last_chk.as_deref(), 6) {
+                let orch_u = Arc::clone(&orch);
+                let avail_u = Arc::clone(&update_available);
+                let busy_u = Arc::clone(&update_check_busy);
+                let ctx_u = cc.egui_ctx.clone();
+                busy_u.store(true, std::sync::atomic::Ordering::SeqCst);
+                rt.spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                    if let Ok(res) = focusdeck_core::updater::check_github_latest_release(None).await {
+                        let _ = orch_u.store.set_meta_quiet(
+                            focusdeck_core::updater::META_LAST_UPDATE_CHECK_AT,
+                            &res.checked_at,
+                        );
+                        if let Ok(mut slot) = avail_u.lock() {
+                            *slot = Some(res);
+                        }
+                        ctx_u.request_repaint();
+                    }
+                    busy_u.store(false, std::sync::atomic::Ordering::SeqCst);
+                });
+            }
+        }
+
         Self {
             rt,
             orch,
@@ -1115,6 +1172,12 @@ impl FocusDeckApp {
             local_skills_cache: init_local_skills,
             gw_bind_lan: false,
             pr_hook_warn_open: false,
+            auto_check_updates,
+            update_check_busy,
+            update_download_busy: Arc::new(AtomicBool::new(false)),
+            update_available,
+            update_downloaded: Arc::new(Mutex::new(None)),
+            show_update_modal: snap_update_modal,
             palette,
             tab: initial_tab,
             left_pane_mode,
@@ -1680,6 +1743,11 @@ impl FocusDeckApp {
                 self.set_toast("已在「安全与网关 → 远端加密配对审批桥」为你展示手机拍板 PWA 地址");
                 true
             }
+            "/update" | "/更新" => {
+                self.show_update_modal = true;
+                self.trigger_update_check_async(ctx, false);
+                true
+            }
             "/evolve" => {
                 match self.orch.trigger_l5_evolution() {
                     Some(prop) => self.set_toast(format!("已生成 L5 提案「{}」并推入 L2 拍板台", prop.title)),
@@ -1904,6 +1972,93 @@ impl FocusDeckApp {
                 list.push((q, ans));
                 if list.len() > 20 {
                     list.remove(0);
+                }
+            }
+            busy.store(false, std::sync::atomic::Ordering::SeqCst);
+            ctx_c.request_repaint();
+        });
+    }
+
+    pub(crate) fn trigger_update_check_async(&mut self, ctx: &egui::Context, silent: bool) {
+        if self.update_check_busy.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        if !silent {
+            self.set_toast(format!(
+                "正在检查 GitHub 最新版本（当前 v{}）…",
+                focusdeck_core::updater::CURRENT_APP_VERSION
+            ));
+        }
+        let orch = Arc::clone(&self.orch);
+        let avail = Arc::clone(&self.update_available);
+        let busy = Arc::clone(&self.update_check_busy);
+        let toast = Arc::clone(&self.toast);
+        let ctx_c = ctx.clone();
+        self.rt.spawn(async move {
+            let outcome = focusdeck_core::updater::check_github_latest_release(None).await;
+            match outcome {
+                Ok(res) => {
+                    let _ = orch.store.set_meta_quiet(
+                        focusdeck_core::updater::META_LAST_UPDATE_CHECK_AT,
+                        &res.checked_at,
+                    );
+                    let msg = if res.has_update {
+                        format!("发现新版本 {}（当前 v{}），可一键下载校验升级！", res.latest_tag, res.current_version)
+                    } else {
+                        format!("当前已是最新版本 v{}", res.current_version)
+                    };
+                    if let Ok(mut s) = avail.lock() {
+                        *s = Some(res);
+                    }
+                    if !silent {
+                        if let Ok(mut t) = toast.lock() {
+                            *t = Some(msg);
+                        }
+                    }
+                }
+                Err(e) => {
+                    if !silent {
+                        if let Ok(mut t) = toast.lock() {
+                            *t = Some(e);
+                        }
+                    }
+                }
+            }
+            busy.store(false, std::sync::atomic::Ordering::SeqCst);
+            ctx_c.request_repaint();
+        });
+    }
+
+    pub(crate) fn trigger_update_download_async(
+        &mut self,
+        ctx: &egui::Context,
+        check: focusdeck_core::updater::UpdateCheckResult,
+    ) {
+        if self.update_download_busy.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        self.set_toast(format!("正在下载并 SHA-256 校验 {} 安装包…", check.latest_tag));
+        let state_dir = self.orch.state_dir.clone();
+        let dl_slot = Arc::clone(&self.update_downloaded);
+        let busy = Arc::clone(&self.update_download_busy);
+        let toast = Arc::clone(&self.toast);
+        let ctx_c = ctx.clone();
+        self.rt.spawn(async move {
+            match focusdeck_core::updater::download_and_verify_update(&check, &state_dir).await {
+                Ok(dl) => {
+                    let verify_tag = if dl.checksum_verified { "SHA-256 校验通过 ✓" } else { "已下载完成" };
+                    let msg = format!("{} 安装包{}，点击「立即应用并重启」完成升级！", dl.tag, verify_tag);
+                    if let Ok(mut s) = dl_slot.lock() {
+                        *s = Some(dl);
+                    }
+                    if let Ok(mut t) = toast.lock() {
+                        *t = Some(msg);
+                    }
+                }
+                Err(e) => {
+                    if let Ok(mut t) = toast.lock() {
+                        *t = Some(e);
+                    }
                 }
             }
             busy.store(false, std::sync::atomic::Ordering::SeqCst);

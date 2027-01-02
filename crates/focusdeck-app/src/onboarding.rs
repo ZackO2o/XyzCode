@@ -282,4 +282,190 @@ impl FocusDeckApp {
                 }
             });
     }
+
+    /// Serene Apple/Linear Auto-Update Sheet (Check · SHA-256 Verify · 1-Click Hot-Swap & Restart).
+    pub(crate) fn render_update_modal(&mut self, ctx: &egui::Context, p: &Palette) {
+        let screen = ctx.screen_rect();
+        egui::Area::new(egui::Id::new("xyz_update_scrim"))
+            .fixed_pos(screen.min)
+            .order(egui::Order::Middle)
+            .show(ctx, |ui| {
+                let (rect, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
+                let scrim = if p.is_dark {
+                    Color32::from_rgba_unmultiplied(0, 0, 0, 140)
+                } else {
+                    Color32::from_rgba_unmultiplied(15, 23, 42, 64)
+                };
+                ui.painter().rect_filled(rect, CornerRadius::ZERO, scrim);
+                if resp.clicked() {
+                    self.show_update_modal = false;
+                }
+            });
+
+        let checking = self.update_check_busy.load(std::sync::atomic::Ordering::SeqCst);
+        let downloading = self.update_download_busy.load(std::sync::atomic::Ordering::SeqCst);
+        let check_snap = self.update_available.lock().ok().and_then(|g| g.clone());
+        let dl_snap = self.update_downloaded.lock().ok().and_then(|g| g.clone());
+
+        egui::Window::new("xyz_auto_update_sheet")
+            .order(egui::Order::Foreground)
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .fixed_size(Vec2::new(510.0, 0.0))
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .frame(modal_sheet_frame(p))
+            .show(ctx, |ui| {
+                ui.set_width(478.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("XyzCode 软件更新").color(p.fg).strong().size(16.0));
+                    crate::widgets::pill_badge(
+                        ui,
+                        p,
+                        &format!("当前 v{}", focusdeck_core::updater::CURRENT_APP_VERSION),
+                        crate::widgets::Tone::Neutral,
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                        if btn_ghost(ui, p, "×").clicked() {
+                            self.show_update_modal = false;
+                        }
+                    });
+                });
+                ui.add_space(6.0);
+                hairline_divider(ui, p);
+                ui.add_space(10.0);
+
+                if checking {
+                    ui.label(RichText::new("正在连接 GitHub Releases 检查最新版本…").color(p.fg_muted).size(12.2));
+                } else if let Some(ref chk) = check_snap {
+                    if chk.has_update {
+                        ui.horizontal_wrapped(|ui| {
+                            crate::widgets::pill_badge(ui, p, &format!("新版本 {}", chk.latest_tag), crate::widgets::Tone::Success);
+                            if let Some(ref aname) = chk.asset_name {
+                                let mb = (chk.asset_size_bytes as f64) / (1024.0 * 1024.0);
+                                ui.label(
+                                    RichText::new(format!("{} ({:.2} MB · SHA-256 校验)", aname, mb))
+                                        .color(p.fg_muted)
+                                        .size(11.4),
+                                );
+                            }
+                        });
+                        ui.add_space(8.0);
+                        if !chk.release_notes.trim().is_empty() {
+                            Frame::NONE
+                                .fill(p.card_elevated)
+                                .corner_radius(CornerRadius::same(10))
+                                .stroke(Stroke::new(1.0_f32, p.border))
+                                .inner_margin(Margin::symmetric(12, 9))
+                                .show(ui, |ui| {
+                                    egui::ScrollArea::vertical()
+                                        .id_salt("xyz_update_notes_scroll")
+                                        .max_height(170.0)
+                                        .show(ui, |ui| {
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(&chk.release_notes)
+                                                        .color(p.fg_muted)
+                                                        .size(11.4),
+                                                )
+                                                .wrap(),
+                                            );
+                                        });
+                                });
+                            ui.add_space(10.0);
+                        }
+
+                        if let Some(ref dl) = dl_snap {
+                            Frame::NONE
+                                .fill(p.success_surface)
+                                .corner_radius(CornerRadius::same(9))
+                                .stroke(Stroke::new(1.0_f32, p.success.gamma_multiply(0.45)))
+                                .inner_margin(Margin::symmetric(10, 7))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "✓ {} 已下载并校验完成（SHA-256: {}…）",
+                                            dl.asset_name,
+                                            &dl.sha256_hex[..16.min(dl.sha256_hex.len())]
+                                        ))
+                                        .color(p.success_fg)
+                                        .strong()
+                                        .size(11.2),
+                                    );
+                                });
+                            ui.add_space(8.0);
+                        }
+
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 5.0);
+                            if let Some(ref dl) = dl_snap {
+                                if btn_primary(ui, p, "↻ 立即应用并重启").clicked() {
+                                    match focusdeck_core::updater::apply_downloaded_update(dl) {
+                                        Ok((msg, should_exit)) => {
+                                            self.set_toast(msg);
+                                            if should_exit {
+                                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                                            }
+                                        }
+                                        Err(e) => self.set_toast(e),
+                                    }
+                                }
+                            } else if downloading {
+                                let _ = btn_secondary(ui, p, "⬇ 正在下载并校验 SHA-256…");
+                            } else if btn_primary(ui, p, "⬇ 下载校验并更新").clicked() {
+                                self.trigger_update_download_async(ctx, chk.clone());
+                            }
+                            if btn_secondary(ui, p, "打开 Release 页面").clicked() {
+                                ctx.open_url(egui::OpenUrl::new_tab(&chk.release_url));
+                            }
+                            if btn_ghost(ui, p, "跳过此版本").clicked() {
+                                let _ = self.orch.store.set_meta(
+                                    focusdeck_core::updater::META_SKIPPED_UPDATE_TAG,
+                                    &chk.latest_tag,
+                                );
+                                self.show_update_modal = false;
+                                self.set_toast(format!("已跳过 {} 提醒，随时可输入 /update 手动更新", chk.latest_tag));
+                            }
+                        });
+                    } else {
+                        ui.label(
+                            RichText::new(format!("✓ 当前 v{} 已是最新正式版本！", chk.current_version))
+                                .color(p.success_fg)
+                                .strong()
+                                .size(13.0),
+                        );
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            if btn_secondary(ui, p, "↻ 重新检查").clicked() {
+                                self.trigger_update_check_async(ctx, false);
+                            }
+                            if btn_ghost(ui, p, "查看 Releases").clicked() {
+                                ctx.open_url(egui::OpenUrl::new_tab(&chk.release_url));
+                            }
+                        });
+                    }
+                } else {
+                    ui.label(RichText::new("点击下方按钮检查 GitHub Releases 最新正式版本。").color(p.fg_muted).size(12.0));
+                    ui.add_space(8.0);
+                    if btn_primary(ui, p, "立即检查更新").clicked() {
+                        self.trigger_update_check_async(ctx, false);
+                    }
+                }
+
+                ui.add_space(12.0);
+                hairline_divider(ui, p);
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui
+                        .checkbox(&mut self.auto_check_updates, "启动时自动静默检查更新（每 6 小时 1 次，零遥测）")
+                        .changed()
+                    {
+                        let _ = self.orch.store.set_meta(
+                            focusdeck_core::updater::META_AUTO_CHECK_UPDATES,
+                            if self.auto_check_updates { "1" } else { "0" },
+                        );
+                    }
+                });
+            });
+    }
 }

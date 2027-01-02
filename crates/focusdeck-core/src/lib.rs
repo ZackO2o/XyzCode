@@ -38,6 +38,7 @@ pub mod store;
 pub mod t3_powerpack;
 pub mod tools;
 pub mod types;
+pub mod updater;
 pub mod wellness;
 pub mod worktree_env;
 

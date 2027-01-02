@@ -7040,3 +7040,43 @@ fn test_t3_powerpack_manifest_secrets_skills_scratch_hooks_scheduler_and_mobile_
     let _ = fs::remove_dir_all(&ws);
     let _ = fs::remove_dir_all(&state);
 }
+
+#[test]
+fn test_auto_updater_semver_checksum_and_cooldown() {
+    use crate::updater::{
+        current_platform_asset_suffix, is_newer_version, parse_semver_triple,
+        parse_sha256sum_for_asset, should_auto_check_now, CURRENT_APP_VERSION,
+    };
+
+    assert_eq!(CURRENT_APP_VERSION, "1.1.0");
+    assert_eq!(parse_semver_triple("v1.1.0"), Some((1, 1, 0)));
+    assert_eq!(parse_semver_triple("1.2.3-rc1"), Some((1, 2, 3)));
+    assert!(is_newer_version("1.0.0", "v1.1.0"));
+    assert!(is_newer_version("1.1.0", "v1.1.1"));
+    assert!(is_newer_version("1.1.0", "v2.0.0"));
+    assert!(!is_newer_version("1.1.0", "v1.1.0"));
+    assert!(!is_newer_version("1.1.0", "v1.0.9"));
+
+    let valid_hash = "a".repeat(64);
+    let sums = format!(
+        "# comment\n{}  XyzCode-v1.1.0-windows-x64.zip\n{}  *dist/XyzCode-v1.1.0-macos-arm64.dmg\n",
+        valid_hash,
+        "b".repeat(64)
+    );
+    assert_eq!(
+        parse_sha256sum_for_asset(&sums, "XyzCode-v1.1.0-windows-x64.zip").as_deref(),
+        Some(valid_hash.as_str())
+    );
+    assert_eq!(
+        parse_sha256sum_for_asset(&sums, "XyzCode-v1.1.0-macos-arm64.dmg").as_deref(),
+        Some("b".repeat(64).as_str())
+    );
+    assert!(parse_sha256sum_for_asset(&sums, "missing.zip").is_none());
+
+    assert!(should_auto_check_now(None, 6));
+    let recent = Utc::now().to_rfc3339();
+    assert!(!should_auto_check_now(Some(&recent), 6));
+    let stale = (Utc::now() - chrono::Duration::hours(8)).to_rfc3339();
+    assert!(should_auto_check_now(Some(&stale), 6));
+    assert!(!current_platform_asset_suffix().is_empty());
+}

@@ -193,11 +193,11 @@ flowchart LR
 
 | 系统 | 架构 | 安装包 | 包含内容 |
 | :--- | :--- | :--- | :--- |
-| **Windows** | x64 (`x86_64`) | `XyzCode-v1.0.0-windows-x64.zip`（**7.73 MB**） | `xyzcode-studio.exe` + `xyzcode.exe` |
-| **macOS** | Apple Silicon (M1–M4) | `XyzCode-v1.0.0-macos-arm64.dmg` | `XyzCode.app` + `xyzcode` CLI |
-| **macOS** | Intel (`x64`) | `XyzCode-v1.0.0-macos-x64.dmg` | `XyzCode.app` + `xyzcode` CLI |
-| **Linux** | x64 (`x86_64`) | `XyzCode-v1.0.0-linux-x64.tar.gz` | `xyzcode-studio` + `xyzcode` + `.desktop` + `install.sh` |
-| **Linux** | ARM64 (`aarch64`) | `XyzCode-v1.0.0-linux-arm64.tar.gz` | `xyzcode-studio` + `xyzcode` + `.desktop` + `install.sh` |
+| **Windows** | x64 (`x86_64`) | `XyzCode-v1.1.0-windows-x64.zip`（**~7.9 MB**） | `xyzcode-studio.exe` + `xyzcode.exe`（内置 SHA-256 自动更新） |
+| **macOS** | Apple Silicon (M1–M4) | `XyzCode-v1.1.0-macos-arm64.dmg` | `XyzCode.app` + `xyzcode` CLI |
+| **macOS** | Intel (`x64`) | `XyzCode-v1.1.0-macos-x64.dmg` | `XyzCode.app` + `xyzcode` CLI |
+| **Linux** | x64 (`x86_64`) | `XyzCode-v1.1.0-linux-x64.tar.gz` | `xyzcode-studio` + `xyzcode` + `.desktop` + `install.sh` |
+| **Linux** | ARM64 (`aarch64`) | `XyzCode-v1.1.0-linux-arm64.tar.gz` | `xyzcode-studio` + `xyzcode` + `.desktop` + `install.sh` |
 
 ### 源码构建
 
@@ -205,7 +205,7 @@ flowchart LR
 git clone https://github.com/ZackO2o/XyzCode.git
 cd XyzCode
 
-# 运行全部 96 项测试（零警告）
+# 运行全部 98 项测试（零警告）
 RUSTFLAGS="-D warnings" cargo test --workspace
 
 # 编译 LTO 极致轻量化正式版（桌面端 ~9.5 MB + CLI ~5.8 MB）

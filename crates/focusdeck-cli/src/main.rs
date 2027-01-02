@@ -37,7 +37,7 @@ fn print_help() {
     println!("        vocab [list|upgrade <draft>|lint <sample>|bible [get|set <text>|clear]]");
     println!("        pack [list|set <id> <always|manifest|off>] | vault [status|set|list|delete] | gateway [start [--port <N>]|token|tokens|revoke] | pair [code|list|revoke]");
     println!("        models [list|import-env] | drivers | worktrees | new-worktree <branch> [setup] | commit <msg>");
-    println!("        export-settings [path] | import-settings [path] | decay | evolve | digest | telemetry | fork <turn> | gc-checkpoints [keep]");
+    println!("        update [--download] | export-settings [path] | import-settings [path] | decay | evolve | digest | telemetry | fork <turn> | gc-checkpoints [keep]");
 }
 
 #[tokio::main]
@@ -117,6 +117,33 @@ async fn main() -> Result<()> {
         "wellness" => cmd_knowledge::handle_wellness_cmd(&orch, &args),
         "plugin" => cmd_plugin::handle_plugin_cmd(&orch, &args)?,
         "vocab" => cmd_knowledge::handle_vocab_cmd(&orch, &args)?,
+        "update" => {
+            let want_dl = args.iter().any(|a| a == "--download" || a == "-d");
+            match focusdeck_core::updater::check_github_latest_release(None).await {
+                Ok(chk) => {
+                    println!("Current: v{}", chk.current_version);
+                    println!("Latest:  {} (update_available={})", chk.latest_tag, chk.has_update);
+                    println!("Release: {}", chk.release_url);
+                    if let Some(ref aname) = chk.asset_name {
+                        println!("Asset:   {} ({:.2} MB)", aname, (chk.asset_size_bytes as f64) / 1_048_576.0);
+                    }
+                    if want_dl && chk.has_update {
+                        match focusdeck_core::updater::download_and_verify_update(&chk, &orch.state_dir).await {
+                            Ok(dl) => {
+                                println!(
+                                    "Downloaded: {} (sha256={} verified={})",
+                                    dl.file_path.display(),
+                                    dl.sha256_hex,
+                                    dl.checksum_verified
+                                );
+                            }
+                            Err(e) => eprintln!("Download failed: {}", e),
+                        }
+                    }
+                }
+                Err(e) => eprintln!("Update check failed: {}", e),
+            }
+        }
         _ => {
             eprintln!("未知子命令: `{}`", cmd);
             print_help();
